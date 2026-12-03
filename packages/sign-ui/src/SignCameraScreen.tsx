@@ -13,6 +13,8 @@ declare const __DEV__: boolean | undefined;
 export interface SignCameraScreenProps extends SignCameraViewProps {
   /** Optional dev-only debug panel renderer injected from dev entrypoint when __DEV__ === true. */
   renderDebugPanel?: (engine: RecognizerEngine) => React.ReactNode;
+  /** Optional live native camera preview renderer injected by platform host. */
+  renderCameraPreview?: (opts: { active: boolean; facing: 'front' | 'back' }) => React.ReactNode;
 }
 
 /**
@@ -24,6 +26,7 @@ export function SignCameraScreen({
   facing,
   style,
   renderDebugPanel,
+  renderCameraPreview,
 }: SignCameraScreenProps): React.ReactElement {
   const isDev = typeof __DEV__ !== 'undefined' && __DEV__ === true;
   const session = useMemo(() => createRecognizerSession(engine, isDev), [engine, isDev]);
@@ -59,7 +62,13 @@ export function SignCameraScreen({
   return (
     <View style={[styles.container, style as ViewStyle]}>
       <View style={styles.cameraStage}>
-        <View style={styles.topBar}>
+        {renderCameraPreview ? (
+          <View style={StyleSheet.absoluteFill} pointerEvents="none">
+            {renderCameraPreview({ active, facing })}
+          </View>
+        ) : null}
+
+        <View style={[styles.topBar, renderCameraPreview ? styles.topBarOverlay : undefined]}>
           <Text style={styles.statusText}>
             {snapshot.state.toUpperCase()} · {snapshot.handPresent ? `${snapshot.fps} FPS` : 'Không thấy tay'}
           </Text>
@@ -130,15 +139,23 @@ const styles = StyleSheet.create({
   },
   cameraStage: {
     flex: 1,
+    minHeight: 220,
     borderRadius: 16,
     backgroundColor: '#18181B',
     padding: 14,
     justifyContent: 'space-between',
+    overflow: 'hidden',
   },
   topBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+  },
+  topBarOverlay: {
+    backgroundColor: 'rgba(9, 9, 11, 0.68)',
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
   },
   statusText: {
     color: '#D4D4D8',

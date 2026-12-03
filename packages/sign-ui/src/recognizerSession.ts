@@ -149,7 +149,11 @@ export function createRecognizerSession(
   engine: RecognizerEngine,
   isDev: boolean = typeof __DEV__ !== 'undefined' && __DEV__ === true
 ): RecognizerSession {
-  const enabledWords = new Set<WordId>(engine.info().enabledWords);
+  const info = engine.info();
+  const enabledWords =
+    info.preprocessVersion === 'trivis_ctc_300_v3'
+      ? undefined
+      : new Set<WordId>(info.enabledWords);
   let snapshot = createInitialSessionSnapshot(isMockBadgeVisible(engine, isDev));
   const listeners = new Set<(s: RecognizerSessionSnapshot) => void>();
 

@@ -34,8 +34,10 @@ export interface CameraSentenceSnapshot {
 
 export interface CameraSentenceFlowCallbacks {
   enabledWords: readonly WordId[];
+  acceptAllLockedWords?: boolean;
   onSpeak?: (text: string) => void;
   onRecordHistory?: (entry: { text: string; words: WordId[]; tMs: number }) => void;
+  fallbackJoinWords?: (words: readonly WordId[], modifier: SentenceModifier) => string | null;
 }
 
 export interface CameraSentenceFlow {
@@ -149,7 +151,7 @@ export function createCameraSentenceFlow(
       }
 
       if (event.type === 'locked') {
-        if (!enabledSet.has(event.word)) {
+        if (!callbacks.acceptAllLockedWords && !enabledSet.has(event.word)) {
           snapshot = {
             ...snapshot,
             experimentalWord: {
@@ -198,11 +200,15 @@ export function createCameraSentenceFlow(
     },
 
     finishCapture(modifier: SentenceModifier, nowMs: number) {
-      const built = buildSentence(
-        snapshot.composingWords.map((item) => item.word),
-        modifier
-      );
-      if (!built) {
+      const words = snapshot.composingWords.map((item) => item.word);
+      const built = buildSentence(words, modifier);
+      const fallbackText =
+        !built && callbacks.fallbackJoinWords
+          ? callbacks.fallbackJoinWords(words, modifier)
+          : null;
+      const resolvedText = built?.text ?? fallbackText;
+
+      if (!resolvedText) {
         snapshot = {
           ...snapshot,
           phase: 'unmatched_review',
@@ -215,7 +221,7 @@ export function createCameraSentenceFlow(
       snapshot = {
         ...snapshot,
         phase: 'reviewing',
-        pendingSentence: built.text,
+        pendingSentence: resolvedText,
         reviewDeadlineMs: nowMs + REVIEW_DELAY_MS,
         notice: null,
       };

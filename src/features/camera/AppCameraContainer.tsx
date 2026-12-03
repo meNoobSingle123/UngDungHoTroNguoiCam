@@ -1,6 +1,11 @@
 import React from 'react';
+import { StyleSheet } from 'react-native';
 import type { RecognizerEngine } from '@sign/recognizer-contract';
 import { SignCameraScreen } from '@sign/sign-ui/camera-screen';
+import {
+  NativeSignCameraPreview,
+  isNativeSignCameraAvailable,
+} from './NativeSignCameraPreview.tsx';
 
 declare const __DEV__: boolean | undefined;
 
@@ -31,11 +36,25 @@ export function AppCameraContainer({
   active = true,
   facing = 'front',
 }: AppCameraContainerProps): React.ReactElement {
+  const showLivePreview =
+    isNativeSignCameraAvailable() && engine.info().engine === 'mediapipe-litert';
+
   return (
     <SignCameraScreen
       engine={engine}
       active={active}
       facing={facing}
+      renderCameraPreview={
+        showLivePreview
+          ? ({ active: camActive, facing: camFacing }) => (
+              <NativeSignCameraPreview
+                active={camActive}
+                facing={camFacing}
+                style={StyleSheet.absoluteFill}
+              />
+            )
+          : undefined
+      }
       renderDebugPanel={
         typeof __DEV__ !== 'undefined' && __DEV__ === true
           ? renderDevDebugPanel

@@ -45,8 +45,13 @@ function extractTokenMap(sectionText: string): Record<string, string> {
 }
 
 describe('Section 7.1 DESIGN.md contrast ratios', () => {
-  it('parses DESIGN.md color tokens and satisfies WCAG contrast thresholds', () => {
-    const designMd = fs.readFileSync(path.join(ROOT_DIR, 'DESIGN.md'), 'utf8');
+  it('parses DESIGN.md color tokens and satisfies WCAG contrast thresholds', (t) => {
+    const designPath = path.join(ROOT_DIR, 'DESIGN.md');
+    if (!fs.existsSync(designPath)) {
+      t.skip('DESIGN.md excluded per .gitignore');
+      return;
+    }
+    const designMd = fs.readFileSync(designPath, 'utf8');
 
     const lightMatch = designMd.match(/Sáng:([\s\S]*?)Tương phản cao:/);
     const hcMatch = designMd.match(/Tương phản cao:([\s\S]*?)SOS \(cả hai chế độ\):/);

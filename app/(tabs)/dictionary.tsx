@@ -10,6 +10,11 @@ import { useSystemStore } from '../../src/core/store/systemStatus.ts';
 import { AppText, useAppTheme } from '../../src/core/theme/ThemeProvider.tsx';
 import { TopBar } from '../../src/core/theme/TopBar.tsx';
 import { speakVietnamese } from '../../src/core/tts/speechService.ts';
+import { ColabTfliteEngine } from '../../src/features/camera/ColabTfliteEngine.ts';
+import {
+  NativeSignCameraPreview,
+  isNativeSignCameraAvailable,
+} from '../../src/features/camera/NativeSignCameraPreview.tsx';
 import { createAppEngine } from '../../src/features/camera/createAppEngine.ts';
 
 declare const __DEV__: boolean | undefined;
@@ -22,18 +27,8 @@ interface SpecWord {
 
 const SPEC_WORDS = wordsSpec as SpecWord[];
 
-function createFallbackProductionEngine(): RecognizerEngine {
-  return {
-    async start() {},
-    async stop() {},
-    subscribe: () => () => {},
-    info: () => ({
-      engine: 'mediapipe-litert',
-      modelVersion: 'pending-bundle',
-      preprocessVersion: 'pending',
-      enabledWords: [],
-    }),
-  };
+function createColabProductionEngine(): RecognizerEngine {
+  return new ColabTfliteEngine();
 }
 
 function renderDevPanel(engine: RecognizerEngine): React.ReactNode {
@@ -57,14 +52,19 @@ export default function DictionaryTab(): React.ReactElement {
   const [practicing, setPracticing] = useState(false);
   const [matched, setMatched] = useState(false);
 
+  const hasNativeCamera = isNativeSignCameraAvailable();
+
   const engine = useMemo(
     () =>
       createAppEngine({
-        useDevEngine: true,
-        createProductionEngine: createFallbackProductionEngine,
+        useDevEngine: !hasNativeCamera,
+        createProductionEngine: createColabProductionEngine,
       }),
-    []
+    [hasNativeCamera]
   );
+
+  const showLiveCamera =
+    hasNativeCamera && engine.info().engine === 'mediapipe-litert';
 
   useEffect(() => {
     if (!practicing || !selectedWord) return;
@@ -305,6 +305,17 @@ export default function DictionaryTab(): React.ReactElement {
                         engine={engine}
                         active={practicing}
                         facing="front"
+                        renderCameraPreview={
+                          showLiveCamera
+                            ? ({ active: camActive, facing: camFacing }) => (
+                                <NativeSignCameraPreview
+                                  active={camActive}
+                                  facing={camFacing}
+                                  style={StyleSheet.absoluteFill}
+                                />
+                              )
+                            : undefined
+                        }
                         renderDebugPanel={
                           typeof __DEV__ !== 'undefined' && __DEV__ === true
                             ? renderDevPanel

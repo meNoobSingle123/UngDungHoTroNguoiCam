@@ -1,0 +1,33 @@
+{
+  "source_dataset": "star092304/ViSignLanguage-Video",
+  "selected_labels": [
+    "Ăn",
+    "Bệnh viện",
+    "Cứu",
+    "Xin lỗi",
+    "Ăn mừng",
+    "An ủi",
+    "Áp dụng",
+    "Bạn thân",
+    "Bộ y tế",
+    "Con gấu",
+    "Khẩu trang",
+    "Lây bệnh",
+    "Nghe",
+    "Nghỉ ngơi",
+    "Thức ăn",
+    "Xuất viện",
+    "Trường học",
+    "Rau",
+    "Chậm lại",
+    "Cám dỗ"
+  ],
+  "num_frames": 30,
+  "feature_size": 128,
+  "feature_version": "hands_xy_screen_v1",
+  "hand_order": "screen_x_ascending",
+  "normalization": "hands_bbox_centroid_xy_scale=max(span_x,span_y,0.12); z/scale",
+  "missing_hand": "zeros_and_presence_flags",
+  "split_policy": "grouped_by_filename_base_suffix; NOT signer-independent",
+  "mediapipe_model_url": "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task"
+}

@@ -21,5 +21,21 @@ allprojects {
   }
 }
 
+// Use a recent Ninja, when installed, to support long Windows build paths.
+def androidSdkPath = System.getenv('ANDROID_HOME') ?: System.getenv('ANDROID_SDK_ROOT')
+def windowsNinja = androidSdkPath ? new File(androidSdkPath, 'cmake/4.1.2/bin/ninja.exe') : null
+if (System.getProperty('os.name').toLowerCase().contains('windows') && windowsNinja?.isFile()) {
+  subprojects { subproject ->
+    subproject.afterEvaluate {
+      def androidExtension = subproject.extensions.findByName('android')
+      if (androidExtension != null) {
+        androidExtension.defaultConfig.externalNativeBuild.cmake.arguments.add(
+          '-DCMAKE_MAKE_PROGRAM=' + windowsNinja.absolutePath.replace('\\', '/')
+        )
+      }
+    }
+  }
+}
+
 apply plugin: "expo-root-project"
 apply plugin: "com.facebook.react.rootproject"
