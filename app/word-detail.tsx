@@ -18,7 +18,7 @@ import { VI_STRINGS } from '../src/core/i18n/vi.ts';
 import { useSystemStore } from '../src/core/store/systemStatus.ts';
 import { AppText, useAppTheme } from '../src/core/theme/ThemeProvider.tsx';
 import { speakVietnamese } from '../src/core/tts/speechService.ts';
-import { createAppEngine } from '../src/features/camera/createAppEngine.ts';
+import { createAppEngine, createFallbackProductionEngine } from '../src/features/camera/createAppEngine.ts';
 import {
   WORD_DETAILS_MAP,
   type WordDetailInfo,
@@ -42,20 +42,6 @@ const GROUP_LABELS: Record<string, string> = {
   y_te: 'Y tế',
   di_lai: 'Đi lại',
 };
-
-function createFallbackProductionEngine(): RecognizerEngine {
-  return {
-    async start() {},
-    async stop() {},
-    subscribe: () => () => {},
-    info: () => ({
-      engine: 'mediapipe-litert',
-      modelVersion: 'pending-bundle',
-      preprocessVersion: 'pending',
-      enabledWords: [],
-    }),
-  };
-}
 
 function renderDevPanel(engine: RecognizerEngine): React.ReactNode {
   if (typeof __DEV__ !== 'undefined' && __DEV__ === true) {
@@ -106,8 +92,22 @@ export default function WordDetailScreen(): React.ReactElement {
 
   // Hiệu ứng nhịp điệu cử chỉ trực quan
   const pulseAnim = useRef(new Animated.Value(1)).current;
+  const saveToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (saveToastTimerRef.current) {
+        clearTimeout(saveToastTimerRef.current);
+      }
+    };
+  }, []);
 
   const triggerVisualPulse = useCallback(() => {
+    if (theme.reduceMotion) {
+      pulseAnim.setValue(1);
+      setIsSimulatingAnim(false);
+      return;
+    }
     pulseAnim.setValue(0.95);
     Animated.sequence([
       Animated.timing(pulseAnim, {
@@ -125,7 +125,7 @@ export default function WordDetailScreen(): React.ReactElement {
     ]).start(() => {
       setIsSimulatingAnim(false);
     });
-  }, [isSlowMotion, pulseAnim]);
+  }, [isSlowMotion, pulseAnim, theme.reduceMotion]);
 
   useEffect(() => {
     triggerVisualPulse();
@@ -133,15 +133,17 @@ export default function WordDetailScreen(): React.ReactElement {
 
   const engine = useMemo(
     () =>
-      createAppEngine({
-        useDevEngine: true,
-        createProductionEngine: createFallbackProductionEngine,
-      }),
-    []
+      practicing
+        ? createAppEngine({
+            useDevEngine: true,
+            createProductionEngine: createFallbackProductionEngine,
+          })
+        : null,
+    [practicing]
   );
 
   useEffect(() => {
-    if (!practicing) return;
+    if (!practicing || !engine) return;
     setMatched(false);
     const unsub = engine.subscribe((evt) => {
       if (evt.type === 'locked' && evt.word === wordId) {
@@ -155,7 +157,11 @@ export default function WordDetailScreen(): React.ReactElement {
     const topic = GROUP_LABELS[currentWord.group] || 'Cơ bản';
     createCard({ content: currentWord.vi, topic });
     setSaveToast(true);
-    setTimeout(() => {
+    if (saveToastTimerRef.current) {
+      clearTimeout(saveToastTimerRef.current);
+    }
+    saveToastTimerRef.current = setTimeout(() => {
+      saveToastTimerRef.current = null;
       setSaveToast(false);
     }, 2500);
   }, [currentWord, createCard]);
@@ -726,7 +732,7 @@ export default function WordDetailScreen(): React.ReactElement {
         </Pressable>
 
         {/* Khung camera khi bật chế độ tập thử */}
-        {practicing && (
+        {practicing && engine && (
           <View
             style={[
               styles.practiceContainer,

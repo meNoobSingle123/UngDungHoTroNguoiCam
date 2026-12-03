@@ -9,6 +9,23 @@ export interface CreateAppEngineOptions {
 }
 
 /**
+ * Safe fallback engine used in release builds until a real LiteRT/MediaPipe bundle is wired.
+ */
+export function createFallbackProductionEngine(): RecognizerEngine {
+  return {
+    async start() {},
+    async stop() {},
+    subscribe: () => () => {},
+    info: () => ({
+      engine: 'mediapipe-litert',
+      modelVersion: 'pending-bundle',
+      preprocessVersion: 'pending',
+      enabledWords: [],
+    }),
+  };
+}
+
+/**
  * Application engine composition root.
  * The dev-only engine is strictly gated inside __DEV__ === true so release
  * builds (__DEV__ = false) eliminate it via dead-code elimination.

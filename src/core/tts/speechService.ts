@@ -11,16 +11,71 @@ export interface SpeakOptions {
   onError?: (err: unknown) => void;
 }
 
+const SPEAK_VOICE_LOOKUP_MS = 220;
+const VOICE_CHECK_TIMEOUT_MS = 2500;
+
 let cachedVoices: Speech.Voice[] | null = null;
+let inFlightVoicesPromise: Promise<Speech.Voice[]> | null = null;
+
+function withTimeout<T>(promise: Promise<T>, timeoutMs: number, fallback: T): Promise<T> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        resolve(fallback);
+      }
+    }, timeoutMs);
+    const maybeTimer = timer as unknown as { unref?: () => void };
+    maybeTimer.unref?.();
+
+    promise.then(
+      (value) => {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          resolve(value);
+        }
+      },
+      () => {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          resolve(fallback);
+        }
+      }
+    );
+  });
+}
 
 async function getVoicesSafe(): Promise<Speech.Voice[]> {
   if (cachedVoices) return cachedVoices;
-  try {
-    cachedVoices = await Speech.getAvailableVoicesAsync();
-    return cachedVoices ?? [];
-  } catch {
-    return [];
+  if (!inFlightVoicesPromise) {
+    inFlightVoicesPromise = withTimeout(
+      Speech.getAvailableVoicesAsync().then((voices) => voices ?? []),
+      VOICE_CHECK_TIMEOUT_MS,
+      []
+    )
+      .then((voices) => {
+        if (voices.length > 0) {
+          cachedVoices = voices;
+        }
+        return voices;
+      })
+      .catch(() => [])
+      .finally(() => {
+        inFlightVoicesPromise = null;
+      });
   }
+  return inFlightVoicesPromise;
+}
+
+/**
+ * Warms up native TTS voice enumeration in the background so initial tap playback
+ * does not stall waiting on Android's TTS binder.
+ */
+export function preloadVietnameseVoices(): void {
+  void getVoicesSafe();
 }
 
 function findVoiceByGender(voices: Speech.Voice[], gender: VoiceGender): string | undefined {
@@ -120,7 +175,8 @@ export function speakVietnamese(text: string, options: SpeakOptions = {}): void 
       const voiceId = findVoiceByGender(cachedVoices, gender);
       doSpeak(voiceId);
     } else {
-      getVoicesSafe()
+      // Never block user speech taps >220ms waiting for cold Android TTS enumeration.
+      withTimeout(getVoicesSafe(), SPEAK_VOICE_LOOKUP_MS, [])
         .then((voices) => {
           const voiceId = findVoiceByGender(voices, gender);
           doSpeak(voiceId);

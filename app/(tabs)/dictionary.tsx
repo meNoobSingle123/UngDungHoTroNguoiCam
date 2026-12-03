@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
   FlatList,
   Pressable,
@@ -39,6 +39,7 @@ export default function DictionaryTab(): React.ReactElement {
 
   const [query, setQuery] = useState('');
   const [selectedGroup, setSelectedGroup] = useState<string | undefined>(undefined);
+  const lastNavAtRef = useRef(0);
 
   const filteredWords = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -54,6 +55,11 @@ export default function DictionaryTab(): React.ReactElement {
   }, [query, selectedGroup]);
 
   const openWordDetail = useCallback((item: SpecWord) => {
+    const now = Date.now();
+    if (now - lastNavAtRef.current < 450) {
+      return;
+    }
+    lastNavAtRef.current = now;
     router.push({
       pathname: '/word-detail',
       params: { wordId: item.id },
@@ -65,6 +71,7 @@ export default function DictionaryTab(): React.ReactElement {
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`${item.vi}, ${GROUP_LABELS[item.group] || item.group}`}
+        testID={`dict-word-${item.id}`}
         onPress={() => openWordDetail(item)}
         style={({ pressed }) => [
           styles.wordTile,

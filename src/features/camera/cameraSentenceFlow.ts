@@ -240,7 +240,8 @@ export function createCameraSentenceFlow(
         snapshot.phase === 'capturing' &&
         !snapshot.handPresent &&
         snapshot.handMissingSinceMs !== null &&
-        nowMs - snapshot.handMissingSinceMs >= HAND_MISSING_THRESHOLD_MS
+        nowMs - snapshot.handMissingSinceMs >= HAND_MISSING_THRESHOLD_MS &&
+        snapshot.notice !== VI_STRINGS.camera.noHandPrompt
       ) {
         snapshot = {
           ...snapshot,

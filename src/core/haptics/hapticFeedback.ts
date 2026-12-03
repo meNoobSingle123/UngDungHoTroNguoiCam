@@ -11,12 +11,6 @@ export async function hapticLight(): Promise<void> {
   } catch {}
 }
 
-export async function hapticMedium(): Promise<void> {
-  try {
-    await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-  } catch {}
-}
-
 export async function hapticSuccess(): Promise<void> {
   try {
     await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);

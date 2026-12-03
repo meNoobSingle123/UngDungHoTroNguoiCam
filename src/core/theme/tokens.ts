@@ -66,8 +66,6 @@ export const FONT_SCALE_MULTIPLIERS: Record<FontScaleLevel, number> = {
   max: 2.1,
 };
 
-export const MAX_BUTTON_LABEL_LINES = 2;
-
 export function resolveDefaultFontScaleLevel(systemFontScale: number): FontScaleLevel {
   return systemFontScale >= 1.3 ? 'large' : 'small';
 }

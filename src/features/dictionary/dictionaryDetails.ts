@@ -234,7 +234,3 @@ export const WORD_DETAILS_MAP: Record<WordId, WordDetailInfo> = {
     notes: 'Dùng khi cần người đối thoại nán lại chờ trong giây lát.',
   },
 };
-
-export function getWordDetail(id: WordId): WordDetailInfo | undefined {
-  return WORD_DETAILS_MAP[id];
-}

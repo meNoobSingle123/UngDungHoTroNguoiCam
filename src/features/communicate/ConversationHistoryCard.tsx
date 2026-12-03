@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import {
@@ -6,7 +6,7 @@ import {
   hapticWarning,
 } from '../../core/haptics/hapticFeedback.ts';
 import { VI_STRINGS } from '../../core/i18n/vi.ts';
-import { useSystemStore } from '../../core/store/systemStatus.ts';
+import { findLatestBySpeaker, useSystemStore } from '../../core/store/systemStatus.ts';
 import { LargeTextModal } from '../../core/theme/LargeTextModal.tsx';
 import { AppText, useAppTheme } from '../../core/theme/ThemeProvider.tsx';
 import { speakVietnamese, stopSpeaking } from '../../core/tts/speechService.ts';
@@ -24,9 +24,9 @@ export function ConversationHistoryCard(): React.ReactElement {
 
   const [enlargeTarget, setEnlargeTarget] = useState<{ text: string; speaker: 'me' | 'other' } | null>(null);
 
-  const recentEntries = history.slice(-3);
+  const recentEntries = useMemo(() => history.slice(-3), [history]);
   const latestEntry = recentEntries.length > 0 ? recentEntries[recentEntries.length - 1] : null;
-  const latestMe = [...history].reverse().find((h) => h.speaker === 'me');
+  const latestMe = useMemo(() => findLatestBySpeaker(history, 'me'), [history]);
   const targetToReplay = latestEntry?.text ?? latestMe?.text ?? null;
   const targetSpeaker: 'me' | 'other' = latestEntry?.speaker ?? 'me';
 

@@ -9,7 +9,7 @@ import { useCardsStore } from '../src/core/db/cardsStorage.ts';
 import { useSystemStore } from '../src/core/store/systemStatus.ts';
 import { LoadingBanner, SkeletonCard } from '../src/core/theme/LoadingState.tsx';
 import { AppText, ThemeProvider, useAppTheme } from '../src/core/theme/ThemeProvider.tsx';
-import { hasVietnameseVoice } from '../src/core/tts/speechService.ts';
+import { hasVietnameseVoice, preloadVietnameseVoices } from '../src/core/tts/speechService.ts';
 import { OnboardingModal } from '../src/features/onboarding/OnboardingModal.tsx';
 import { SosOverlay } from '../src/features/sos/SosOverlay.tsx';
 
@@ -36,28 +36,26 @@ function RootShell(): React.ReactElement {
 
   useEffect(() => {
     let mounted = true;
-    const loadOffline = hydrateSqlite()
+
+    hydrateSqlite()
       .catch(() => {})
       .finally(() => {
         if (mounted) {
-          setLoadingStage('Đang kiểm tra giọng đọc tiếng Việt...');
+          setLoadingStage('Hoàn tất khởi tạo ngoại tuyến');
+          setHydrated(true);
         }
+        SplashScreen.hideAsync().catch(() => {});
+
+        // Warm up & verify TTS voice in background without blocking interactive startup >1s.
+        preloadVietnameseVoices();
+        hasVietnameseVoice()
+          .then((ok) => {
+            if (!ok) {
+              setStatusLight('attention');
+            }
+          })
+          .catch(() => {});
       });
-
-    const checkVoice = hasVietnameseVoice()
-      .then((ok) => {
-        if (!ok) {
-          setStatusLight('attention');
-        }
-      })
-      .catch(() => {});
-
-    Promise.all([loadOffline, checkVoice]).finally(() => {
-      if (mounted) {
-        setHydrated(true);
-      }
-      SplashScreen.hideAsync().catch(() => {});
-    });
 
     return () => {
       mounted = false;

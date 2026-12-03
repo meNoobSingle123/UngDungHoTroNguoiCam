@@ -11,30 +11,16 @@ import {
   hapticWarning,
 } from '../../core/haptics/hapticFeedback.ts';
 import { VI_STRINGS } from '../../core/i18n/vi.ts';
-import { useSystemStore } from '../../core/store/systemStatus.ts';
+import { findLatestBySpeaker, useSystemStore } from '../../core/store/systemStatus.ts';
 import { AppText, useAppTheme } from '../../core/theme/ThemeProvider.tsx';
 import { speakVietnamese } from '../../core/tts/speechService.ts';
-import { createAppEngine } from './createAppEngine.ts';
+import { createAppEngine, createFallbackProductionEngine } from './createAppEngine.ts';
 import {
   createCameraSentenceFlow,
   type CameraSentenceSnapshot,
 } from './cameraSentenceFlow.ts';
 
 declare const __DEV__: boolean | undefined;
-
-function createFallbackProductionEngine(): RecognizerEngine {
-  return {
-    async start() {},
-    async stop() {},
-    subscribe: () => () => {},
-    info: () => ({
-      engine: 'mediapipe-litert',
-      modelVersion: 'pending-bundle',
-      preprocessVersion: 'pending',
-      enabledWords: [],
-    }),
-  };
-}
 
 function renderDevPanel(engine: RecognizerEngine): React.ReactNode {
   if (typeof __DEV__ !== 'undefined' && __DEV__ === true) {
@@ -65,10 +51,9 @@ export function CameraModal({
 }: CameraModalProps): React.ReactElement {
   const theme = useAppTheme();
   const highContrast = theme.isHighContrast;
-  const speechRate = useSystemStore((s) => s.speechRate);
   const history = useSystemStore((s) => s.history);
   const addHistoryEntry = useSystemStore((s) => s.addHistoryEntry);
-  const latestOther = [...history].reverse().find((h) => h.speaker === 'other');
+  const latestOther = useMemo(() => findLatestBySpeaker(history, 'other'), [history]);
 
   const engine = useMemo(
     () =>
@@ -83,7 +68,7 @@ export function CameraModal({
   if (!flowRef.current) {
     flowRef.current = createCameraSentenceFlow({
       enabledWords: engine.info().enabledWords,
-      onSpeak: (text) => speakVietnamese(text, { rate: speechRate }),
+      onSpeak: (text) => speakVietnamese(text, { rate: useSystemStore.getState().speechRate }),
       onRecordHistory: ({ text, tMs }) => addHistoryEntry('me', text, tMs),
     });
   }
@@ -98,20 +83,36 @@ export function CameraModal({
     const unsub = engine.subscribe((event: RecognizerEvent) => {
       setSnapshot(flow.handleEvent(event, Date.now()));
     });
-    const timer = setInterval(() => {
-      const t = Date.now();
-      setNowMs(t);
-      setSnapshot(flow.tick(t));
-    }, 250);
     return () => {
       unsub();
-      clearInterval(timer);
     };
   }, [engine, flow, visible]);
+
+  const canCorrect = flow.canCorrectAt(nowMs);
+  const shouldTick =
+    visible &&
+    (snapshot.phase === 'capturing' || snapshot.phase === 'reviewing' || canCorrect);
+
+  useEffect(() => {
+    if (!shouldTick) return;
+    const timer = setInterval(() => {
+      const t = Date.now();
+      const next = flow.tick(t);
+      setSnapshot((prev) => (next !== prev ? next : prev));
+      const nextCanCorrect = flow.canCorrectAt(t);
+      if (!nextCanCorrect) {
+        setNowMs(t);
+      }
+    }, 250);
+    return () => {
+      clearInterval(timer);
+    };
+  }, [flow, shouldTick]);
 
   const handleToggleCapture = () => {
     hapticLight();
     const t = Date.now();
+    setNowMs(t);
     if (snapshot.phase === 'capturing' || snapshot.phase === 'unmatched_review') {
       setSnapshot(flow.finishCapture(modifier, t));
     } else {
@@ -119,7 +120,6 @@ export function CameraModal({
     }
   };
 
-  const canCorrect = flow.canCorrectAt(nowMs);
   const isCapturing = snapshot.phase === 'capturing' || snapshot.phase === 'unmatched_review';
 
   return (

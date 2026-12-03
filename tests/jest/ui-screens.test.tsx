@@ -509,4 +509,69 @@ describe('UI Screens & MockEngine integration (Jest / RNTL)', () => {
     expect(screen.getByTestId('settings-cloud-sync-box')).toBeTruthy();
     await unmountSettings();
   });
+
+  test('Responsiveness guards: cold TTS lookup never blocks >250ms, Dictionary debounces rapid double-tap, and camera tick keeps steady reference', async () => {
+    // 1. Cold TTS voice query exceeding 220ms still starts speaking immediately without 3s freeze
+    jest.useFakeTimers();
+    try {
+      let isolatedSpeak!: (text: string) => void;
+      let slowSpeakMock!: jest.Mock;
+      jest.isolateModules(() => {
+        const speechMod = require('expo-speech');
+        slowSpeakMock = speechMod.speak as jest.Mock;
+        slowSpeakMock.mockClear();
+        (speechMod.getAvailableVoicesAsync as jest.Mock).mockImplementationOnce(
+          () => new Promise((resolve) => setTimeout(() => resolve([]), 3000))
+        );
+        isolatedSpeak = require('../../src/core/tts/speechService.ts').speakVietnamese;
+      });
+      isolatedSpeak('Xin chào');
+      expect(slowSpeakMock).not.toHaveBeenCalled();
+      await jest.advanceTimersByTimeAsync(250);
+      expect(slowSpeakMock).toHaveBeenCalledWith(
+        'Xin chào',
+        expect.objectContaining({ language: 'vi-VN' })
+      );
+    } finally {
+      jest.runOnlyPendingTimers();
+      jest.useRealTimers();
+    }
+
+    // 2. Dictionary double-tap within 450ms navigates only once
+    const { router } = require('expo-router');
+    const pushSpy = jest.spyOn(router, 'push').mockImplementation(() => {});
+    try {
+      const { unmount } = await render(
+        <ThemeProvider>
+          <DictionaryTab />
+        </ThemeProvider>
+      );
+      const wordBtn = screen.getByTestId('dict-word-xin_chao');
+      await fireEvent.press(wordBtn);
+      await fireEvent.press(wordBtn);
+      expect(pushSpy).toHaveBeenCalledTimes(1);
+      await unmount();
+    } finally {
+      pushSpy.mockRestore();
+    }
+
+    // 3. O(1) reverse lookup & Camera tick reference stability
+    const { findLatestBySpeaker } = require('../../src/core/store/systemStatus.ts');
+    const { createCameraSentenceFlow } = require('../../src/features/camera/cameraSentenceFlow.ts');
+    const found = findLatestBySpeaker(
+      [
+        { id: '1', speaker: 'me', text: 'A', tMs: 1 },
+        { id: '2', speaker: 'other', text: 'B', tMs: 2 },
+        { id: '3', speaker: 'me', text: 'C', tMs: 3 },
+      ],
+      'other'
+    );
+    expect(found?.text).toBe('B');
+
+    const flow = createCameraSentenceFlow({ enabledWords: ['xin_chao'] });
+    flow.startCapture(1000);
+    const snapAt4s = flow.tick(5000);
+    const snapAt5s = flow.tick(6000);
+    expect(snapAt5s).toBe(snapAt4s);
+  });
 });

@@ -32,6 +32,19 @@ export interface ConversationEntry {
   tMs: number;
 }
 
+/** O(1) typical reverse lookup avoiding array copies during frequent UI renders. */
+export function findLatestBySpeaker(
+  history: readonly ConversationEntry[],
+  speaker: ConversationEntry['speaker']
+): ConversationEntry | undefined {
+  for (let i = history.length - 1; i >= 0; i -= 1) {
+    if (history[i]?.speaker === speaker) {
+      return history[i];
+    }
+  }
+  return undefined;
+}
+
 export interface PersistedSettingsSnapshot {
   fontLevel?: FontScaleLevel;
   highContrast?: boolean;
