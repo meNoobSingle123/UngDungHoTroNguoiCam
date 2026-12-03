@@ -1,8 +1,10 @@
-import React, { useState } from 'react';
-import { Modal, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import React, { useMemo, useState } from 'react';
+import { Modal, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { hapticLight, hapticSuccess } from '../../core/haptics/hapticFeedback.ts';
 import { VI_STRINGS } from '../../core/i18n/vi.ts';
+import { useSystemStore } from '../../core/store/systemStatus.ts';
+import { LargeTextModal } from '../../core/theme/LargeTextModal.tsx';
 import { AppText, useAppTheme } from '../../core/theme/ThemeProvider.tsx';
 
 export interface TypeSpeechSheetProps {
@@ -17,7 +19,26 @@ export function TypeSpeechSheet({
   onSubmit,
 }: TypeSpeechSheetProps): React.ReactElement | null {
   const theme = useAppTheme();
+  const highContrast = theme.isHighContrast;
+  const history = useSystemStore((s) => s.history);
+  const addHistoryEntry = useSystemStore((s) => s.addHistoryEntry);
+
   const [typedText, setTypedText] = useState('');
+  const [largePreviewText, setLargePreviewText] = useState<string | null>(null);
+
+  // Recent unique phrases typed/spoken by 'me' (Speech Assistant AAC quick-reuse pattern)
+  const recentPhrases = useMemo(() => {
+    const seen = new Set<string>();
+    const list: string[] = [];
+    for (let i = history.length - 1; i >= 0 && list.length < 3; i -= 1) {
+      const entry = history[i];
+      if (entry.speaker === 'me' && entry.text.trim() && !seen.has(entry.text)) {
+        seen.add(entry.text);
+        list.push(entry.text);
+      }
+    }
+    return list;
+  }, [history]);
 
   if (!visible) return null;
 
@@ -29,6 +50,15 @@ export function TypeSpeechSheet({
       setTypedText('');
     }
     onClose();
+  };
+
+  const handleShowLarge = () => {
+    const trimmed = typedText.trim();
+    if (!trimmed) return;
+    hapticLight();
+    addHistoryEntry('me', trimmed);
+    setTypedText('');
+    setLargePreviewText(trimmed);
   };
 
   return (
@@ -62,6 +92,44 @@ export function TypeSpeechSheet({
           <AppText variant="title" weight="700">
             {VI_STRINGS.communicate.typeSheetTitle}
           </AppText>
+
+          {recentPhrases.length > 0 ? (
+            <View style={{ gap: 6 }}>
+              <AppText variant="caption" weight="600" color={theme.colors.textMuted}>
+                Câu vừa dùng gần đây (chạm để điền):
+              </AppText>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.recentScroll}
+              >
+                {recentPhrases.map((phrase, idx) => (
+                  <Pressable
+                    key={`${phrase}-${idx}`}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Điền lại câu: ${phrase}`}
+                    testID={`recent-phrase-chip-${idx}`}
+                    onPress={() => {
+                      hapticLight();
+                      setTypedText(phrase);
+                    }}
+                    style={[
+                      styles.recentChip,
+                      {
+                        backgroundColor: highContrast ? theme.colors.surface : '#F1F5F9',
+                        borderColor: highContrast ? theme.colors.border : '#E2E8F0',
+                      },
+                    ]}
+                  >
+                    <AppText variant="caption" weight="600" color={theme.colors.text} numberOfLines={1}>
+                      {phrase}
+                    </AppText>
+                  </Pressable>
+                ))}
+              </ScrollView>
+            </View>
+          ) : null}
+
           <TextInput
             allowFontScaling={false}
             testID="type-speech-input"
@@ -95,10 +163,33 @@ export function TypeSpeechSheet({
                 },
               ]}
             >
-              <AppText variant="body" weight="600" color={theme.colors.text}>
+              <AppText variant="label" weight="600" color={theme.colors.text}>
                 {VI_STRINGS.communicate.closeButton}
               </AppText>
             </Pressable>
+
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Hiện chữ lớn"
+              testID="type-sheet-show-large-btn"
+              disabled={!typedText.trim()}
+              onPress={handleShowLarge}
+              style={[
+                styles.sheetBtn,
+                {
+                  borderColor: theme.colors.primary,
+                  borderWidth: 1,
+                  backgroundColor: highContrast ? theme.colors.surface : '#EFF6FF',
+                  opacity: typedText.trim() ? 1 : 0.4,
+                },
+              ]}
+            >
+              <Ionicons name="expand-outline" size={16} color={theme.colors.primary} />
+              <AppText variant="label" weight="700" color={theme.colors.primary}>
+                Chữ lớn
+              </AppText>
+            </Pressable>
+
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={VI_STRINGS.communicate.speakButton}
@@ -108,8 +199,6 @@ export function TypeSpeechSheet({
                 styles.sheetBtn,
                 {
                   flex: 1,
-                  minHeight: 48,
-                  borderRadius: 16,
                   backgroundColor: theme.colors.primary,
                 },
               ]}
@@ -122,6 +211,16 @@ export function TypeSpeechSheet({
           </View>
         </View>
       </View>
+
+      <LargeTextModal
+        visible={!!largePreviewText}
+        text={largePreviewText ?? ''}
+        badgeLabel="Tôi"
+        onClose={() => {
+          setLargePreviewText(null);
+          onClose();
+        }}
+      />
     </Modal>
   );
 }
@@ -286,7 +385,20 @@ const styles = StyleSheet.create({
   },
   sheetBtnRow: {
     flexDirection: 'row',
-    gap: 12,
+    gap: 8,
+  },
+  recentScroll: {
+    gap: 8,
+    paddingVertical: 2,
+  },
+  recentChip: {
+    minHeight: 40,
+    maxWidth: 220,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 999,
+    borderWidth: 1,
+    justifyContent: 'center',
   },
   sheetBtn: {
     minHeight: 48,
@@ -295,6 +407,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     flexDirection: 'row',
     gap: 6,
-    paddingHorizontal: 20,
+    paddingHorizontal: 14,
   },
 });

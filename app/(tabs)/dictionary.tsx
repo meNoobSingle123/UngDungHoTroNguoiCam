@@ -320,7 +320,10 @@ const styles = StyleSheet.create({
     paddingVertical: 0,
   },
   clearBtn: {
-    padding: 2,
+    minWidth: 48,
+    minHeight: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   summaryRow: {
     flexDirection: 'row',
@@ -337,8 +340,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   filterPill: {
+    minHeight: 48,
+    justifyContent: 'center',
     paddingHorizontal: 14,
-    paddingVertical: 7,
+    paddingVertical: 8,
     borderRadius: 999,
     borderWidth: 1,
   },

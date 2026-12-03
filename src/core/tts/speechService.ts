@@ -81,6 +81,14 @@ export function speakVietnamese(text: string, options: SpeakOptions = {}): void 
     const resolvedRate = gender === 'male' ? baseRate * 0.96 : baseRate;
 
     Speech.stop();
+    useSystemStore.getState().setSpeakingText(trimmed);
+
+    const clearSpeakingIfMatches = () => {
+      const current = useSystemStore.getState().speakingText;
+      if (current === trimmed) {
+        useSystemStore.getState().setSpeakingText(null);
+      }
+    };
 
     const doSpeak = (voiceId?: string) => {
       Speech.speak(trimmed, {
@@ -89,14 +97,22 @@ export function speakVietnamese(text: string, options: SpeakOptions = {}): void 
         rate: resolvedRate,
         pitch: resolvedPitch,
         onStart: () => {
+          useSystemStore.getState().setSpeakingText(trimmed);
           hapticLight();
           options.onStart?.();
         },
         onDone: () => {
+          clearSpeakingIfMatches();
           hapticSuccess();
           options.onDone?.();
         },
-        onError: options.onError,
+        onStopped: () => {
+          clearSpeakingIfMatches();
+        },
+        onError: (err) => {
+          clearSpeakingIfMatches();
+          options.onError?.(err);
+        },
       });
     };
 
@@ -114,11 +130,13 @@ export function speakVietnamese(text: string, options: SpeakOptions = {}): void 
         });
     }
   } catch (error) {
+    useSystemStore.getState().setSpeakingText(null);
     options.onError?.(error);
   }
 }
 
 export function stopSpeaking(): void {
+  useSystemStore.getState().setSpeakingText(null);
   try {
     Speech.stop();
   } catch {

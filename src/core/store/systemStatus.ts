@@ -86,6 +86,7 @@ export interface SystemStoreState {
   voiceGender: VoiceGender;
   reduceMotion: boolean;
   isFlipped180: boolean;
+  speakingText: string | null;
   emergencyInfo: string;
   onboardingStatus: OnboardingStatus;
   permissionState: PermissionCheckState;
@@ -101,6 +102,7 @@ export interface SystemStoreState {
   setVoiceGender: (gender: VoiceGender) => void;
   setReduceMotion: (enabled: boolean) => void;
   toggleFlip180: () => void;
+  setSpeakingText: (text: string | null) => void;
   setEmergencyInfo: (text: string) => void;
   setOnboardingStatus: (status: OnboardingStatus) => void;
   setPermissionState: (state: PermissionCheckState) => void;
@@ -124,6 +126,7 @@ export const useSystemStore = create<SystemStoreState>((set, get) => ({
   voiceGender: 'female',
   reduceMotion: false,
   isFlipped180: false,
+  speakingText: null,
   emergencyInfo: '',
   onboardingStatus: 'pending',
   permissionState: 'unknown',
@@ -162,6 +165,7 @@ export const useSystemStore = create<SystemStoreState>((set, get) => ({
   },
   setReduceMotion: (reduceMotion) => set({ reduceMotion }),
   toggleFlip180: () => set((s) => ({ isFlipped180: !s.isFlipped180 })),
+  setSpeakingText: (speakingText) => set({ speakingText }),
   setEmergencyInfo: (emergencyInfo) => {
     set({ emergencyInfo });
     notifyPersist(get());

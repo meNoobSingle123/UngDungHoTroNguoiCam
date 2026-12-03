@@ -56,6 +56,7 @@ describe('UI Screens & MockEngine integration (Jest / RNTL)', () => {
       permissionState: 'unknown',
       history: [],
       isFlipped180: false,
+      speakingText: null,
       highContrast: false,
       reduceMotion: false,
     });
@@ -407,6 +408,66 @@ describe('UI Screens & MockEngine integration (Jest / RNTL)', () => {
     await fireEvent.press(screen.getByTestId('settings-clear-history-btn'));
     expect(useSystemStore.getState().history).toHaveLength(0);
     expect(screen.getByText(VI_STRINGS.settings.historyEmpty)).toBeTruthy();
+
+    await unmount();
+  });
+
+  test('ConversationHistoryCard displays speaking indicator with Stop button and enlarges message to LargeTextModal', async () => {
+    useSystemStore.getState().addHistoryEntry('other', 'Nhà vệ sinh ở cuối hành lang');
+    const speech = require('expo-speech');
+    speech.stop.mockClear();
+
+    const { unmount } = await render(
+      <ThemeProvider>
+        <ConversationHistoryCard />
+      </ThemeProvider>
+    );
+
+    // Trigger replay -> speaking-status-bar appears for deaf user + Stop button stops TTS
+    await fireEvent.press(screen.getByTestId('replay-btn'));
+    expect(screen.getByTestId('speaking-status-bar')).toBeTruthy();
+    expect(screen.getByText('Đang đọc: Nhà vệ sinh ở cuối hành lang')).toBeTruthy();
+
+    await fireEvent.press(screen.getByTestId('stop-speaking-btn'));
+    expect(speech.stop).toHaveBeenCalled();
+    expect(screen.queryByTestId('speaking-status-bar')).toBeNull();
+
+    // Enlarge latest message to LargeTextModal (Cardzilla pattern)
+    await fireEvent.press(screen.getByTestId('enlarge-latest-btn'));
+    expect(screen.getByTestId('large-text-presenter-modal')).toBeTruthy();
+    expect(screen.getByTestId('presenter-text')).toHaveTextContent('Nhà vệ sinh ở cuối hành lang');
+
+    await fireEvent.press(screen.getByTestId('presenter-close-btn'));
+    expect(screen.queryByTestId('large-text-presenter-modal')).toBeNull();
+
+    await unmount();
+  });
+
+  test('TypeSpeechSheet offers recent phrase chips and opens silent LargeTextModal without playing audio', async () => {
+    useSystemStore.getState().addHistoryEntry('me', 'Cho tôi xem thực đơn');
+    const speech = require('expo-speech');
+    speech.speak.mockClear();
+    const onSubmit = jest.fn();
+    const onClose = jest.fn();
+
+    const { unmount } = await render(
+      <ThemeProvider>
+        <TypeSpeechSheet visible onClose={onClose} onSubmit={onSubmit} />
+      </ThemeProvider>
+    );
+
+    // Recent phrase chip fills text input (Speech Assistant AAC pattern)
+    await fireEvent.press(screen.getByTestId('recent-phrase-chip-0'));
+    expect(screen.getByTestId('type-speech-input').props.value).toBe('Cho tôi xem thực đơn');
+
+    // Silent Large Text mode records history and opens fullscreen presenter without TTS audio
+    await fireEvent.press(screen.getByTestId('type-sheet-show-large-btn'));
+    expect(speech.speak).not.toHaveBeenCalled();
+    expect(screen.getByTestId('large-text-presenter-modal')).toBeTruthy();
+    expect(screen.getByTestId('presenter-text')).toHaveTextContent('Cho tôi xem thực đơn');
+
+    await fireEvent.press(screen.getByTestId('presenter-close-btn'));
+    expect(onClose).toHaveBeenCalled();
 
     await unmount();
   });

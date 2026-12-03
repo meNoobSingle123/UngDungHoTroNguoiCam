@@ -18,6 +18,7 @@ import {
 } from '../../src/core/haptics/hapticFeedback.ts';
 import { VI_STRINGS } from '../../src/core/i18n/vi.ts';
 import { useSystemStore } from '../../src/core/store/systemStatus.ts';
+import { LargeTextModal } from '../../src/core/theme/LargeTextModal.tsx';
 import { AppText, useAppTheme } from '../../src/core/theme/ThemeProvider.tsx';
 import { TopBar } from '../../src/core/theme/TopBar.tsx';
 import { speakVietnamese } from '../../src/core/tts/speechService.ts';
@@ -49,7 +50,6 @@ export default function CardsTab(): React.ReactElement {
   const [draftTopic, setDraftTopic] = useState<string>(VI_STRINGS.cards.topics[0]);
 
   const [presentingCard, setPresentingCard] = useState<(typeof visibleCards)[number] | null>(null);
-  const [isPresenterFlipped180, setIsPresenterFlipped180] = useState(false);
 
   const visibleCards = useMemo(
     () => listCards({ scope, topic: selectedTopic, query }),
@@ -92,6 +92,9 @@ export default function CardsTab(): React.ReactElement {
         return { bg: '#FFEDD5', text: '#9A3412' };
       case 'Ăn uống':
         return { bg: '#DCFCE7', text: '#166534' };
+      case 'Mua bán':
+        return { bg: '#F3E8FF', text: '#6B21A8' };
+      case 'Đi lại':
       case 'Di chuyển':
         return { bg: '#E0E7FF', text: '#3730A3' };
       default:
@@ -109,7 +112,6 @@ export default function CardsTab(): React.ReactElement {
           testID={`card-item-${item.id}`}
           onPress={() => {
             hapticLight();
-            setIsPresenterFlipped180(false);
             setPresentingCard(item);
           }}
           style={({ pressed }) => [
@@ -626,135 +628,15 @@ export default function CardsTab(): React.ReactElement {
       </Modal>
       )}
 
-      {/* Modal Trình Chiếu Thẻ Toàn Màn Hình (Chữ lớn cho người đối diện đọc) */}
-      {presentingCard && (
-        <Modal
-          visible={!!presentingCard}
-          transparent
-          animationType="fade"
-          onRequestClose={() => {
-            hapticLight();
-            setPresentingCard(null);
-          }}
-        >
-          <View style={styles.presenterBackdrop}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={VI_STRINGS.communicate.closeButton}
-              style={StyleSheet.absoluteFill}
-              onPress={() => {
-                hapticLight();
-                setPresentingCard(null);
-              }}
-            />
-            <View
-              style={[
-                styles.presenterCard,
-                {
-                  backgroundColor: highContrast ? theme.colors.surface : '#FFFFFF',
-                  borderColor: highContrast ? theme.colors.border : '#E2E8F0',
-                },
-              ]}
-            >
-              <View style={styles.presenterHeader}>
-                {presentingCard.topic ? (
-                  <View
-                    style={[
-                      styles.topicBadge,
-                      { backgroundColor: getTopicColor(presentingCard.topic).bg },
-                    ]}
-                  >
-                    <AppText
-                      variant="subhead"
-                      weight="700"
-                      color={getTopicColor(presentingCard.topic).text}
-                    >
-                      {presentingCard.topic}
-                    </AppText>
-                  </View>
-                ) : (
-                  <View />
-                )}
-
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={VI_STRINGS.communicate.closeButton}
-                  testID="presenter-close-btn"
-                  onPress={() => {
-                    hapticLight();
-                    setPresentingCard(null);
-                  }}
-                  style={styles.presenterCloseBtn}
-                >
-                  <Ionicons name="close" size={24} color={theme.colors.textMuted} />
-                </Pressable>
-              </View>
-
-              <View
-                style={[
-                  styles.presenterBody,
-                  isPresenterFlipped180 && styles.presenterFlipped,
-                ]}
-              >
-                <AppText
-                  testID="presenter-text"
-                  variant="display"
-                  weight="700"
-                  style={[styles.presenterText, { color: theme.colors.text }]}
-                >
-                  {presentingCard.content}
-                </AppText>
-              </View>
-
-              <View style={styles.presenterActions}>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Đọc câu này"
-                  testID="presenter-speak-btn"
-                  onPress={() => {
-                    hapticLight();
-                    speakVietnamese(presentingCard.content, { rate: speechRate });
-                  }}
-                  style={[
-                    styles.presenterActionBtn,
-                    {
-                      backgroundColor: theme.colors.primary,
-                    },
-                  ]}
-                >
-                  <Ionicons name="volume-high" size={20} color={theme.colors.onPrimary} />
-                  <AppText variant="subhead" weight="700" color={theme.colors.onPrimary}>
-                    Đọc câu này
-                  </AppText>
-                </Pressable>
-
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Lật 180°"
-                  testID="presenter-flip-btn"
-                  onPress={() => {
-                    hapticLight();
-                    setIsPresenterFlipped180((prev) => !prev);
-                  }}
-                  style={[
-                    styles.presenterActionBtn,
-                    {
-                      backgroundColor: highContrast ? theme.colors.bg : '#F1F5F9',
-                      borderColor: theme.colors.border,
-                      borderWidth: 1,
-                    },
-                  ]}
-                >
-                  <Ionicons name="sync-outline" size={18} color={theme.colors.text} />
-                  <AppText variant="subhead" weight="600" color={theme.colors.text}>
-                    {isPresenterFlipped180 ? 'Lật về' : 'Lật 180°'}
-                  </AppText>
-                </Pressable>
-              </View>
-            </View>
-          </View>
-        </Modal>
-      )}
+      {/* Modal Trình Chiếu Thẻ Toàn Màn Hình (dùng chung chuẩn LargeTextModal) */}
+      <LargeTextModal
+        visible={!!presentingCard}
+        text={presentingCard?.content ?? ''}
+        badgeLabel={presentingCard?.topic}
+        badgeBgColor={presentingCard ? getTopicColor(presentingCard.topic).bg : undefined}
+        badgeTextColor={presentingCard ? getTopicColor(presentingCard.topic).text : undefined}
+        onClose={() => setPresentingCard(null)}
+      />
     </SafeAreaView>
   );
 }
@@ -774,7 +656,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderRadius: 18,
     paddingHorizontal: 14,
-    height: 44,
+    minHeight: 48,
     shadowColor: '#0F172A',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.04,
@@ -793,8 +675,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   filterPill: {
+    minHeight: 48,
+    justifyContent: 'center',
     paddingHorizontal: 14,
-    paddingVertical: 7,
+    paddingVertical: 8,
     borderRadius: 999,
     borderWidth: 1,
   },
@@ -883,9 +767,9 @@ const styles = StyleSheet.create({
     borderRadius: 8,
   },
   speakIconCircle: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -895,6 +779,7 @@ const styles = StyleSheet.create({
   },
   cardActionsRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 8,
     paddingTop: 10,
     borderTopWidth: 1,
@@ -902,9 +787,11 @@ const styles = StyleSheet.create({
   actionPill: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: 48,
     gap: 4,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
     borderRadius: 999,
     borderWidth: 1,
   },
@@ -959,68 +846,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     height: 48,
-    borderRadius: 16,
-  },
-  presenterBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.72)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 20,
-  },
-  presenterCard: {
-    width: '100%',
-    maxHeight: '85%',
-    borderRadius: 24,
-    borderWidth: 1,
-    padding: 24,
-    gap: 16,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 12 },
-    shadowOpacity: 0.25,
-    shadowRadius: 28,
-    elevation: 24,
-  },
-  presenterHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  presenterCloseBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(148, 163, 184, 0.15)',
-  },
-  presenterBody: {
-    minHeight: 180,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingVertical: 24,
-  },
-  presenterFlipped: {
-    transform: [{ rotate: '180deg' }],
-  },
-  presenterText: {
-    fontSize: 34,
-    lineHeight: 46,
-    textAlign: 'center',
-    letterSpacing: -0.5,
-  },
-  presenterActions: {
-    flexDirection: 'row',
-    gap: 12,
-    marginTop: 8,
-  },
-  presenterActionBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    height: 52,
     borderRadius: 16,
   },
 });

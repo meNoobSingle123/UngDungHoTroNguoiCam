@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import {
@@ -7,8 +7,9 @@ import {
 } from '../../core/haptics/hapticFeedback.ts';
 import { VI_STRINGS } from '../../core/i18n/vi.ts';
 import { useSystemStore } from '../../core/store/systemStatus.ts';
+import { LargeTextModal } from '../../core/theme/LargeTextModal.tsx';
 import { AppText, useAppTheme } from '../../core/theme/ThemeProvider.tsx';
-import { speakVietnamese } from '../../core/tts/speechService.ts';
+import { speakVietnamese, stopSpeaking } from '../../core/tts/speechService.ts';
 
 export function ConversationHistoryCard(): React.ReactElement {
   const theme = useAppTheme();
@@ -17,15 +18,17 @@ export function ConversationHistoryCard(): React.ReactElement {
   const history = useSystemStore((s) => s.history);
   const speechRate = useSystemStore((s) => s.speechRate);
   const isFlipped180 = useSystemStore((s) => s.isFlipped180);
+  const speakingText = useSystemStore((s) => s.speakingText);
   const toggleFlip180 = useSystemStore((s) => s.toggleFlip180);
   const clearHistory = useSystemStore((s) => s.clearHistory);
 
+  const [enlargeTarget, setEnlargeTarget] = useState<{ text: string; speaker: 'me' | 'other' } | null>(null);
+
   const recentEntries = history.slice(-3);
+  const latestEntry = recentEntries.length > 0 ? recentEntries[recentEntries.length - 1] : null;
   const latestMe = [...history].reverse().find((h) => h.speaker === 'me');
-  const targetToReplay =
-    recentEntries.length > 0
-      ? recentEntries[recentEntries.length - 1].text
-      : (latestMe?.text ?? null);
+  const targetToReplay = latestEntry?.text ?? latestMe?.text ?? null;
+  const targetSpeaker: 'me' | 'other' = latestEntry?.speaker ?? 'me';
 
   const handleReplay = () => {
     if (!targetToReplay) return;
@@ -35,6 +38,7 @@ export function ConversationHistoryCard(): React.ReactElement {
 
   const handleClear = () => {
     hapticWarning();
+    stopSpeaking();
     clearHistory();
   };
 
@@ -233,7 +237,44 @@ export function ConversationHistoryCard(): React.ReactElement {
         )}
       </View>
 
-      {/* Thanh công cụ hội thoại: Lật 180°, Phát lại, Xoá */}
+      {/* Chỉ báo Đang phát giọng đọc & Nút Dừng đọc cho người khiếm thính */}
+      {speakingText ? (
+        <View
+          testID="speaking-status-bar"
+          style={[
+            styles.speakingBar,
+            {
+              backgroundColor: highContrast ? theme.colors.bg : '#EFF6FF',
+              borderColor: highContrast ? theme.colors.primary : '#BFDBFE',
+            },
+          ]}
+        >
+          <Ionicons name="volume-high" size={18} color={theme.colors.primary} />
+          <AppText variant="caption" weight="700" color={theme.colors.primary} numberOfLines={1} style={{ flex: 1 }}>
+            Đang đọc: {speakingText}
+          </AppText>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Dừng đọc"
+            testID="stop-speaking-btn"
+            onPress={() => {
+              hapticWarning();
+              stopSpeaking();
+            }}
+            style={[
+              styles.stopSpeakBtn,
+              { backgroundColor: theme.colors.danger },
+            ]}
+          >
+            <Ionicons name="stop-circle" size={14} color={theme.colors.onDanger} />
+            <AppText variant="caption" weight="700" color={theme.colors.onDanger}>
+              Dừng đọc
+            </AppText>
+          </Pressable>
+        </View>
+      ) : null}
+
+      {/* Thanh công cụ hội thoại: Lật 180°, Phóng to, Đọc lại, Xóa */}
       <View
         style={[
           styles.dialogueToolbar,
@@ -279,6 +320,31 @@ export function ConversationHistoryCard(): React.ReactElement {
 
         <Pressable
           accessibilityRole="button"
+          accessibilityLabel="Phóng to chữ lớn"
+          testID="enlarge-latest-btn"
+          disabled={!targetToReplay}
+          onPress={() => {
+            if (!targetToReplay) return;
+            hapticLight();
+            setEnlargeTarget({ text: targetToReplay, speaker: targetSpeaker });
+          }}
+          style={({ pressed }) => [
+            styles.toolPill,
+            {
+              backgroundColor: highContrast ? theme.colors.surface : '#F8FAFC',
+              borderColor: highContrast ? theme.colors.border : 'transparent',
+              opacity: !targetToReplay ? 0.35 : pressed ? 0.8 : 1,
+            },
+          ]}
+        >
+          <Ionicons name="expand-outline" size={14} color={theme.colors.text} />
+          <AppText variant="caption" weight="600">
+            Phóng to
+          </AppText>
+        </Pressable>
+
+        <Pressable
+          accessibilityRole="button"
           accessibilityLabel={VI_STRINGS.communicate.replay}
           testID="replay-btn"
           disabled={!targetToReplay}
@@ -287,6 +353,7 @@ export function ConversationHistoryCard(): React.ReactElement {
             styles.toolPill,
             {
               backgroundColor: highContrast ? theme.colors.surface : '#F8FAFC',
+              borderColor: highContrast ? theme.colors.border : 'transparent',
               opacity: !targetToReplay ? 0.35 : pressed ? 0.8 : 1,
             },
           ]}
@@ -307,6 +374,7 @@ export function ConversationHistoryCard(): React.ReactElement {
             styles.toolPill,
             {
               backgroundColor: highContrast ? theme.colors.surface : '#F8FAFC',
+              borderColor: highContrast ? theme.colors.border : 'transparent',
               opacity: recentEntries.length === 0 ? 0.35 : pressed ? 0.8 : 1,
             },
           ]}
@@ -317,6 +385,15 @@ export function ConversationHistoryCard(): React.ReactElement {
           </AppText>
         </Pressable>
       </View>
+
+      <LargeTextModal
+        visible={!!enlargeTarget}
+        text={enlargeTarget?.text ?? ''}
+        badgeLabel={enlargeTarget?.speaker === 'other' ? 'Người đối diện' : 'Tôi'}
+        badgeBgColor={enlargeTarget?.speaker === 'other' ? '#FEF3C7' : '#EEF2FF'}
+        badgeTextColor={enlargeTarget?.speaker === 'other' ? '#B45309' : theme.colors.primary}
+        onClose={() => setEnlargeTarget(null)}
+      />
     </View>
   );
 }
@@ -415,11 +492,30 @@ const styles = StyleSheet.create({
   },
   dialogueToolbar: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'flex-end',
     gap: 8,
     paddingTop: 10,
     borderTopWidth: 1,
+  },
+  speakingBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 14,
+    borderWidth: 1,
+  },
+  stopSpeakBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    minHeight: 40,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 10,
   },
   toolPill: {
     flexDirection: 'row',
