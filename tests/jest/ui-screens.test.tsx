@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { MockEngine } from '@sign/recognizer-mock';
 import { MockDebugPanel } from '@sign/recognizer-mock/debug-panel';
 import { SignCameraScreen } from '@sign/sign-ui/camera-screen';
+import { useCardsStore } from '../../src/core/db/cardsStorage.ts';
 import { VI_STRINGS } from '../../src/core/i18n/vi.ts';
 import { useSystemStore } from '../../src/core/store/systemStatus.ts';
 import { ThemeProvider } from '../../src/core/theme/ThemeProvider.tsx';
@@ -57,8 +58,13 @@ describe('UI Screens & MockEngine integration (Jest / RNTL)', () => {
       history: [],
       isFlipped180: false,
       speakingText: null,
+      dominantHand: 'right',
       highContrast: false,
       reduceMotion: false,
+    });
+    useCardsStore.setState({
+      isHydrating: false,
+      isSyncing: false,
     });
   });
 
@@ -470,5 +476,37 @@ describe('UI Screens & MockEngine integration (Jest / RNTL)', () => {
     expect(onClose).toHaveBeenCalled();
 
     await unmount();
+  });
+
+  test('CardsTab displays SkeletonCards while hydrating and LoadingBanner while syncing, and SettingsTab updates dominantHand', async () => {
+    // 1. Hydrating -> shows skeleton placeholders instead of blank state
+    useCardsStore.setState({ isHydrating: true, isSyncing: false });
+    const { unmount } = await render(
+      <ThemeProvider>
+        <CardsTab />
+      </ThemeProvider>
+    );
+    expect(screen.getByTestId('cards-hydrating-banner')).toBeTruthy();
+    expect(screen.getByTestId('cards-skeleton-list')).toBeTruthy();
+
+    // 2. Hydrated + Syncing -> shows sync progress banner
+    await act(async () => {
+      useCardsStore.setState({ isHydrating: false, isSyncing: true });
+    });
+    expect(screen.getByTestId('cards-syncing-banner')).toBeTruthy();
+    expect(screen.queryByTestId('cards-skeleton-list')).toBeNull();
+    await unmount();
+
+    // 3. SettingsTab dominantHand toggle persists in store
+    const { unmount: unmountSettings } = await render(
+      <ThemeProvider>
+        <SettingsTab />
+      </ThemeProvider>
+    );
+    expect(useSystemStore.getState().dominantHand).toBe('right');
+    await fireEvent.press(screen.getByTestId('dominant-hand-left'));
+    expect(useSystemStore.getState().dominantHand).toBe('left');
+    expect(screen.getByTestId('settings-cloud-sync-box')).toBeTruthy();
+    await unmountSettings();
   });
 });

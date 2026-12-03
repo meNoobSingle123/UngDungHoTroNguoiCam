@@ -1,5 +1,14 @@
 import React, { useState } from 'react';
-import { Linking, Modal, PermissionsAndroid, Platform, Pressable, StyleSheet, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Linking,
+  Modal,
+  PermissionsAndroid,
+  Platform,
+  Pressable,
+  StyleSheet,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { VI_STRINGS } from '../../core/i18n/vi.ts';
 import { useSystemStore, type PermissionCheckState } from '../../core/store/systemStatus.ts';
@@ -23,6 +32,7 @@ export function OnboardingModal({
 
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [voiceReady, setVoiceReady] = useState<boolean | null>(null);
+  const [checkingVoice, setCheckingVoice] = useState(false);
 
   const handleRequestPermissions = async () => {
     if (Platform.OS !== 'android') {
@@ -50,10 +60,16 @@ export function OnboardingModal({
   };
 
   const handleCheckVoice = async () => {
-    const ok = await hasVietnameseVoice();
-    setVoiceReady(ok);
-    if (!ok) {
-      setStatusLight('attention');
+    if (checkingVoice) return;
+    setCheckingVoice(true);
+    try {
+      const ok = await hasVietnameseVoice();
+      setVoiceReady(ok);
+      if (!ok) {
+        setStatusLight('attention');
+      }
+    } finally {
+      setCheckingVoice(false);
     }
   };
 
@@ -216,6 +232,7 @@ export function OnboardingModal({
                 accessibilityRole="button"
                 accessibilityLabel={VI_STRINGS.onboarding.checkVoice}
                 testID="onboarding-check-voice-btn"
+                disabled={checkingVoice}
                 onPress={handleCheckVoice}
                 style={[
                   styles.secondaryBtn,
@@ -224,11 +241,16 @@ export function OnboardingModal({
                     borderRadius: theme.radii.button,
                     borderColor: theme.colors.border,
                     backgroundColor: theme.colors.bg,
+                    flexDirection: 'row',
+                    gap: 8,
                   },
                 ]}
               >
+                {checkingVoice ? (
+                  <ActivityIndicator size="small" color={theme.colors.primary} />
+                ) : null}
                 <AppText variant="body" bold>
-                  {VI_STRINGS.onboarding.checkVoice}
+                  {checkingVoice ? 'Đang kiểm tra giọng đọc...' : VI_STRINGS.onboarding.checkVoice}
                 </AppText>
               </Pressable>
             </>

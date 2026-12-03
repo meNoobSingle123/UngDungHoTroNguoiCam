@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
@@ -7,6 +7,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useCardsStore } from '../src/core/db/cardsStorage.ts';
 import { useSystemStore } from '../src/core/store/systemStatus.ts';
+import { LoadingBanner, SkeletonCard } from '../src/core/theme/LoadingState.tsx';
 import { AppText, ThemeProvider, useAppTheme } from '../src/core/theme/ThemeProvider.tsx';
 import { hasVietnameseVoice } from '../src/core/tts/speechService.ts';
 import { OnboardingModal } from '../src/features/onboarding/OnboardingModal.tsx';
@@ -22,6 +23,7 @@ function RootShell(): React.ReactElement {
   const setStatusLight = useSystemStore((s) => s.setStatusLight);
   const onboardingStatus = useSystemStore((s) => s.onboardingStatus);
   const [hydrated, setHydrated] = useState(false);
+  const [loadingStage, setLoadingStage] = useState('Đang mở dữ liệu thẻ, cài đặt & lịch sử...');
 
   useEffect(() => {
     if (typeof __DEV__ !== 'undefined' && __DEV__) {
@@ -33,19 +35,33 @@ function RootShell(): React.ReactElement {
   }, []);
 
   useEffect(() => {
-    Promise.all([
-      hydrateSqlite().catch(() => {}),
-      hasVietnameseVoice()
-        .then((ok) => {
-          if (!ok) {
-            setStatusLight('attention');
-          }
-        })
-        .catch(() => {}),
-    ]).finally(() => {
-      setHydrated(true);
+    let mounted = true;
+    const loadOffline = hydrateSqlite()
+      .catch(() => {})
+      .finally(() => {
+        if (mounted) {
+          setLoadingStage('Đang kiểm tra giọng đọc tiếng Việt...');
+        }
+      });
+
+    const checkVoice = hasVietnameseVoice()
+      .then((ok) => {
+        if (!ok) {
+          setStatusLight('attention');
+        }
+      })
+      .catch(() => {});
+
+    Promise.all([loadOffline, checkVoice]).finally(() => {
+      if (mounted) {
+        setHydrated(true);
+      }
       SplashScreen.hideAsync().catch(() => {});
     });
+
+    return () => {
+      mounted = false;
+    };
   }, [hydrateSqlite, setStatusLight]);
 
   if (!hydrated) {
@@ -67,7 +83,7 @@ function RootShell(): React.ReactElement {
               },
             ]}
           >
-            <Ionicons name="hand-left" size={50} color={theme.colors.primary} />
+            <Ionicons name="hand-left" size={44} color={theme.colors.primary} />
           </View>
           <AppText variant="title" weight="700" color={theme.colors.text}>
             HandTalk
@@ -75,19 +91,15 @@ function RootShell(): React.ReactElement {
           <AppText variant="caption" weight="500" color={theme.colors.textMuted}>
             Giao tiếp ký hiệu 2 chiều
           </AppText>
-          <ActivityIndicator
-            size="large"
-            color={theme.colors.primary}
-            style={{ marginTop: 24 }}
-          />
-          <AppText
-            variant="caption"
-            weight="600"
-            color={theme.colors.primary}
-            style={{ marginTop: 12 }}
-          >
-            Đang khởi tạo hệ thống...
-          </AppText>
+
+          <View style={styles.loadingProgressBox}>
+            <LoadingBanner
+              label="Đang tải dữ liệu ứng dụng..."
+              sublabel={loadingStage}
+            />
+            <SkeletonCard lines={2} />
+            <SkeletonCard lines={3} />
+          </View>
         </View>
       </View>
     );
@@ -121,9 +133,17 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   loadingCard: {
+    width: '100%',
+    maxWidth: 340,
+    paddingHorizontal: 20,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
+  },
+  loadingProgressBox: {
+    width: '100%',
+    gap: 10,
+    marginTop: 20,
   },
   logoCircle: {
     width: 96,

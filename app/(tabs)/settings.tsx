@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  ActivityIndicator,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -9,9 +10,11 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { useCardsStore } from '../../src/core/db/cardsStorage.ts';
 import { hapticLight, hapticWarning } from '../../src/core/haptics/hapticFeedback.ts';
 import { VI_STRINGS } from '../../src/core/i18n/vi.ts';
 import { useSystemStore } from '../../src/core/store/systemStatus.ts';
+import { LoadingBanner } from '../../src/core/theme/LoadingState.tsx';
 import { AppText, useAppTheme } from '../../src/core/theme/ThemeProvider.tsx';
 import { TopBar } from '../../src/core/theme/TopBar.tsx';
 import type { FontScaleLevel } from '../../src/core/theme/tokens.ts';
@@ -28,20 +31,26 @@ export default function SettingsTab(): React.ReactElement {
   const fontLevel = useSystemStore((s) => s.fontLevel);
   const speechRate = useSystemStore((s) => s.speechRate);
   const voiceGender = useSystemStore((s) => s.voiceGender);
+  const dominantHand = useSystemStore((s) => s.dominantHand);
   const emergencyInfo = useSystemStore((s) => s.emergencyInfo);
   const statusLight = useSystemStore((s) => s.statusLight);
   const onboardingStatus = useSystemStore((s) => s.onboardingStatus);
   const history = useSystemStore((s) => s.history);
+  const accountEnabled = useSystemStore((s) => s.accountEnabled);
+  const userAccount = useSystemStore((s) => s.userAccount);
+  const isSyncing = useCardsStore((s) => s.isSyncing);
 
   const setFontLevel = useSystemStore((s) => s.setFontLevel);
   const setHighContrast = useSystemStore((s) => s.setHighContrast);
   const setSpeechRate = useSystemStore((s) => s.setSpeechRate);
   const setVoiceGender = useSystemStore((s) => s.setVoiceGender);
+  const setDominantHand = useSystemStore((s) => s.setDominantHand);
   const setEmergencyInfo = useSystemStore((s) => s.setEmergencyInfo);
   const setStatusLight = useSystemStore((s) => s.setStatusLight);
   const clearHistory = useSystemStore((s) => s.clearHistory);
 
   const [voiceStatus, setVoiceStatus] = useState<string>('');
+  const [checkingVoice, setCheckingVoice] = useState(false);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
 
   const cardSurfaceStyle = {
@@ -50,10 +59,16 @@ export default function SettingsTab(): React.ReactElement {
   };
 
   const runSystemCheck = async () => {
+    if (checkingVoice) return;
     hapticLight();
-    const ok = await hasVietnameseVoice();
-    setStatusLight(ok ? 'ready' : 'attention');
-    setVoiceStatus(ok ? 'Giọng tiếng Việt hoạt động tốt' : 'Chưa phát hiện giọng tiếng Việt (vi-VN)');
+    setCheckingVoice(true);
+    try {
+      const ok = await hasVietnameseVoice();
+      setStatusLight(ok ? 'ready' : 'attention');
+      setVoiceStatus(ok ? 'Giọng tiếng Việt hoạt động tốt' : 'Chưa phát hiện giọng tiếng Việt (vi-VN)');
+    } finally {
+      setCheckingVoice(false);
+    }
   };
 
   const handleTestSpeech = () => {
@@ -213,6 +228,62 @@ export default function SettingsTab(): React.ReactElement {
                 trackColor={{ false: '#CBD5E1', true: theme.colors.primary }}
               />
             </View>
+
+            {/* Tay thuận thực hiện ký hiệu (khớp SettingsDto.dominantHand) */}
+            <View style={[styles.subSectionRow, { borderTopWidth: 1, borderTopColor: highContrast ? theme.colors.border : '#F1F5F9', paddingTop: 10 }]}>
+              <View style={styles.rowHeader}>
+                <Ionicons name="hand-left-outline" size={16} color={theme.colors.primary} />
+                <AppText variant="subhead" weight="600" style={{ flex: 1 }}>
+                  Tay thuận ký hiệu
+                </AppText>
+              </View>
+
+              <View
+                style={[
+                  styles.genderSegmentedRow,
+                  { backgroundColor: highContrast ? theme.colors.bg : '#F1F5F9' },
+                ]}
+              >
+                {(['right', 'left'] as const).map((hand) => {
+                  const active = dominantHand === hand;
+                  const label = hand === 'right' ? 'Tay phải' : 'Tay trái';
+                  return (
+                    <Pressable
+                      key={hand}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Chọn ${label}`}
+                      testID={`dominant-hand-${hand}`}
+                      onPress={() => {
+                        hapticLight();
+                        setDominantHand(hand);
+                      }}
+                      style={[
+                        styles.genderBtn,
+                        active
+                          ? highContrast
+                            ? { backgroundColor: theme.colors.primary }
+                            : styles.segmentBtnActiveLight
+                          : undefined,
+                      ]}
+                    >
+                      <AppText
+                        variant="caption"
+                        weight={active ? '700' : '500'}
+                        color={
+                          active
+                            ? highContrast
+                              ? theme.colors.onPrimary
+                              : theme.colors.primary
+                            : theme.colors.textMuted
+                        }
+                      >
+                        {label}
+                      </AppText>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
           </View>
         </View>
 
@@ -247,21 +318,28 @@ export default function SettingsTab(): React.ReactElement {
                 ]}
               />
               <AppText variant="caption" weight="600" color={theme.colors.text} style={{ flex: 1 }}>
-                {voiceStatus ||
-                  (statusLight === 'ready'
-                    ? 'Giọng đọc tiếng Việt đã sẵn sàng'
-                    : 'Cần kiểm tra gói giọng tiếng Việt')}
+                {checkingVoice
+                  ? 'Đang kiểm tra giọng đọc...'
+                  : voiceStatus ||
+                    (statusLight === 'ready'
+                      ? 'Giọng đọc tiếng Việt đã sẵn sàng'
+                      : 'Cần kiểm tra gói giọng tiếng Việt')}
               </AppText>
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={VI_STRINGS.settings.systemCheckTitle}
                 testID="settings-check-voice-btn"
+                disabled={checkingVoice}
                 onPress={runSystemCheck}
                 style={styles.textActionBtn}
               >
-                <Ionicons name="refresh-outline" size={16} color={theme.colors.primary} />
+                {checkingVoice ? (
+                  <ActivityIndicator size="small" color={theme.colors.primary} />
+                ) : (
+                  <Ionicons name="refresh-outline" size={16} color={theme.colors.primary} />
+                )}
                 <AppText variant="caption" weight="600" color={theme.colors.primary}>
-                  Kiểm tra
+                  {checkingVoice ? 'Đang kiểm...' : 'Kiểm tra'}
                 </AppText>
               </Pressable>
             </View>
@@ -521,17 +599,38 @@ export default function SettingsTab(): React.ReactElement {
               </Pressable>
             </View>
 
-            {/* Hoạt động ngoại tuyến an toàn */}
+            {/* Đồng bộ Google & Phiên đăng nhập */}
+            {isSyncing ? (
+              <LoadingBanner
+                testID="settings-syncing-banner"
+                label="Đang đồng bộ dữ liệu tài khoản..."
+              />
+            ) : null}
+
             <View
+              testID="settings-cloud-sync-box"
               style={[
                 styles.offlineBanner,
                 { borderTopColor: highContrast ? theme.colors.border : '#F1F5F9' },
               ]}
             >
-              <Ionicons name="shield-checkmark-outline" size={18} color={theme.colors.success} />
-              <AppText variant="caption" weight="500" color={theme.colors.textMuted} style={{ flex: 1 }}>
-                {VI_STRINGS.settings.accountGuestDesc}
-              </AppText>
+              <Ionicons
+                name={userAccount.isLoggedIn ? 'cloud-done-outline' : 'shield-checkmark-outline'}
+                size={18}
+                color={userAccount.isLoggedIn ? theme.colors.primary : theme.colors.success}
+              />
+              <View style={{ flex: 1, gap: 2 }}>
+                <AppText variant="caption" weight="600" color={theme.colors.text}>
+                  {accountEnabled && userAccount.isLoggedIn
+                    ? `Đã kết nối: ${userAccount.email ?? userAccount.displayName ?? 'Google'}`
+                    : VI_STRINGS.settings.accountGuestTitle}
+                </AppText>
+                <AppText variant="caption" weight="500" color={theme.colors.textMuted}>
+                  {accountEnabled
+                    ? 'Tự giữ phiên đăng nhập và đồng bộ thẻ, cài đặt sang máy khác.'
+                    : `${VI_STRINGS.settings.accountGuestDesc} Đồng bộ Google qua máy mới sẽ bật sau khi gắn Firebase thật.`}
+                </AppText>
+              </View>
               <View
                 style={[
                   styles.offlinePill,
@@ -542,7 +641,9 @@ export default function SettingsTab(): React.ReactElement {
                 ]}
               >
                 <AppText variant="caption" weight="600" color={theme.colors.textMuted}>
-                  {VI_STRINGS.settings.accountOfflineBadge}
+                  {accountEnabled && userAccount.isLoggedIn
+                    ? 'Đã đồng bộ'
+                    : VI_STRINGS.settings.accountOfflineBadge}
                 </AppText>
               </View>
             </View>

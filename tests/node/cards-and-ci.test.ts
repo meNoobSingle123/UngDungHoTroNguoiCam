@@ -13,6 +13,12 @@ import {
   type DefaultCardSeed,
   type OutboxOp,
 } from '../../src/features/cards/cardStore.ts';
+import {
+  ApiHttpError,
+  createApiSyncClient,
+  mapDtoToFontLevel,
+  mapFontLevelToDto,
+} from '../../src/features/sync/cloudSyncClient.ts';
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const defaultCards = JSON.parse(
@@ -164,6 +170,61 @@ describe('Enterprise CI & CODEOWNERS governance', () => {
     assert.match(ci, /npm test/);
     assert.match(ci, /npm run check:release-bundle/);
     assert.match(ci, /\.\/mvnw -B verify/);
+  });
+});
+
+describe('OpenAPI sync client & Settings DTO mapping', () => {
+  it('sends Firebase Bearer token, maps SettingsDto with dominantHand, handles DELETE /v1/me & ProblemDetail', async () => {
+    const calls: Array<{ url: string; method: string; auth?: string; body?: unknown }> = [];
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const headers = (init?.headers ?? {}) as Record<string, string>;
+      calls.push({
+        url,
+        method: init?.method ?? 'GET',
+        auth: headers.Authorization,
+        body: init?.body ? JSON.parse(String(init.body)) : undefined,
+      });
+
+      if (url.endsWith('/v1/me') && init?.method === 'DELETE') {
+        return new Response(null, { status: 204 });
+      }
+      if (url.endsWith('/v1/settings') && (!init?.method || init.method === 'GET')) {
+        return new Response(
+          JSON.stringify({ fontLevel: 2, highContrast: true, speechRate: 1.25, dominantHand: 'left' }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.endsWith('/v1/cards/sync')) {
+        return new Response(
+          JSON.stringify({ title: 'Forbidden', detail: 'Token hết hạn' }),
+          { status: 403, headers: { 'Content-Type': 'application/problem+json' } }
+        );
+      }
+      return new Response(JSON.stringify({}), { status: 200 });
+    };
+
+    const client = createApiSyncClient({
+      baseUrl: 'https://api.example.com/',
+      getIdToken: async () => 'firebase-jwt-token',
+      fetchImpl: mockFetch,
+    });
+
+    assert.equal(mapFontLevelToDto('large'), 2);
+    assert.equal(mapDtoToFontLevel(2), 'large');
+
+    const remoteSettings = await client.getSettings();
+    assert.equal(remoteSettings.dominantHand, 'left');
+    assert.equal(calls[0].auth, 'Bearer firebase-jwt-token');
+
+    await client.deleteMe();
+    assert.equal(calls[1].method, 'DELETE');
+    assert.equal(calls[1].url, 'https://api.example.com/v1/me');
+
+    await assert.rejects(
+      () => client.pushOps([]),
+      (err: unknown) => err instanceof ApiHttpError && err.status === 403 && err.detail === 'Token hết hạn'
+    );
   });
 });
 

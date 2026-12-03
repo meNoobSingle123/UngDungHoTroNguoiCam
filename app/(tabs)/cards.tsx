@@ -19,6 +19,7 @@ import {
 import { VI_STRINGS } from '../../src/core/i18n/vi.ts';
 import { useSystemStore } from '../../src/core/store/systemStatus.ts';
 import { LargeTextModal } from '../../src/core/theme/LargeTextModal.tsx';
+import { LoadingBanner, SkeletonCard } from '../../src/core/theme/LoadingState.tsx';
 import { AppText, useAppTheme } from '../../src/core/theme/ThemeProvider.tsx';
 import { TopBar } from '../../src/core/theme/TopBar.tsx';
 import { speakVietnamese } from '../../src/core/tts/speechService.ts';
@@ -32,6 +33,8 @@ export default function CardsTab(): React.ReactElement {
   const revision = useCardsStore((s) => s.revision);
   const lastError = useCardsStore((s) => s.lastError);
   const undoUntil = useCardsStore((s) => s.undoAvailableUntilMs);
+  const isHydrating = useCardsStore((s) => s.isHydrating);
+  const isSyncing = useCardsStore((s) => s.isSyncing);
   const listCards = useCardsStore((s) => s.listCards);
   const createCard = useCardsStore((s) => s.createCard);
   const editCard = useCardsStore((s) => s.editCard);
@@ -455,33 +458,54 @@ export default function CardsTab(): React.ReactElement {
           </AppText>
         </View>
 
+        {/* Chỉ báo khi đang nạp SQLite hoặc đồng bộ cloud */}
+        {isHydrating ? (
+          <LoadingBanner
+            testID="cards-hydrating-banner"
+            label="Đang tải bộ thẻ từ bộ nhớ máy..."
+          />
+        ) : isSyncing ? (
+          <LoadingBanner
+            testID="cards-syncing-banner"
+            label="Đang đồng bộ thẻ qua tài khoản Google..."
+          />
+        ) : null}
+
         {/* Danh sách thẻ giao tiếp Soft Card Tiles */}
-        <FlatList
-          data={visibleCards}
-          keyExtractor={(item) => item.id}
-          showsVerticalScrollIndicator={false}
-          initialNumToRender={8}
-          maxToRenderPerBatch={6}
-          windowSize={5}
-          removeClippedSubviews={true}
-          ListEmptyComponent={
-            <View style={styles.emptyContainer}>
-              <View
-                style={[
-                  styles.emptyIconCircle,
-                  { backgroundColor: highContrast ? theme.colors.surface : '#EFF6FF' },
-                ]}
-              >
-                <Ionicons name="albums-outline" size={32} color={theme.colors.textMuted} />
+        {isHydrating ? (
+          <View style={styles.listContent} testID="cards-skeleton-list">
+            <SkeletonCard lines={2} />
+            <SkeletonCard lines={3} />
+            <SkeletonCard lines={2} />
+          </View>
+        ) : (
+          <FlatList
+            data={visibleCards}
+            keyExtractor={(item) => item.id}
+            showsVerticalScrollIndicator={false}
+            initialNumToRender={8}
+            maxToRenderPerBatch={6}
+            windowSize={5}
+            removeClippedSubviews={true}
+            ListEmptyComponent={
+              <View style={styles.emptyContainer}>
+                <View
+                  style={[
+                    styles.emptyIconCircle,
+                    { backgroundColor: highContrast ? theme.colors.surface : '#EFF6FF' },
+                  ]}
+                >
+                  <Ionicons name="albums-outline" size={32} color={theme.colors.textMuted} />
+                </View>
+                <AppText variant="caption" weight="500" color={theme.colors.textMuted}>
+                  {VI_STRINGS.cards.emptyState}
+                </AppText>
               </View>
-              <AppText variant="caption" weight="500" color={theme.colors.textMuted}>
-                {VI_STRINGS.cards.emptyState}
-              </AppText>
-            </View>
-          }
-          contentContainerStyle={styles.listContent}
-          renderItem={renderCardItem}
-        />
+            }
+            contentContainerStyle={styles.listContent}
+            renderItem={renderCardItem}
+          />
+        )}
       </View>
 
       {/* Sheet Sửa / Tạo thẻ */}

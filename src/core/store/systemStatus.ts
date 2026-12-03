@@ -7,6 +7,7 @@ import {
 export type SystemStatusLevel = 'ready' | 'attention' | 'unavailable';
 export type OnboardingStatus = 'pending' | 'completed' | 'skipped';
 export type VoiceGender = 'female' | 'male';
+export type DominantHand = 'left' | 'right';
 export type PermissionCheckState =
   | 'unknown'
   | 'granted'
@@ -36,6 +37,7 @@ export interface PersistedSettingsSnapshot {
   highContrast?: boolean;
   speechRate?: number;
   voiceGender?: VoiceGender;
+  dominantHand?: DominantHand;
   emergencyInfo?: string;
   onboardingStatus?: OnboardingStatus;
   accountEnabled?: boolean;
@@ -70,6 +72,7 @@ function notifyPersist(state: SystemStoreState): void {
     highContrast: state.highContrast,
     speechRate: state.speechRate,
     voiceGender: state.voiceGender,
+    dominantHand: state.dominantHand,
     emergencyInfo: state.emergencyInfo,
     onboardingStatus: state.onboardingStatus,
     accountEnabled: state.accountEnabled,
@@ -84,6 +87,7 @@ export interface SystemStoreState {
   highContrast: boolean;
   speechRate: number;
   voiceGender: VoiceGender;
+  dominantHand: DominantHand;
   reduceMotion: boolean;
   isFlipped180: boolean;
   speakingText: string | null;
@@ -100,6 +104,7 @@ export interface SystemStoreState {
   setHighContrast: (enabled: boolean) => void;
   setSpeechRate: (rate: number) => void;
   setVoiceGender: (gender: VoiceGender) => void;
+  setDominantHand: (hand: DominantHand) => void;
   setReduceMotion: (enabled: boolean) => void;
   toggleFlip180: () => void;
   setSpeakingText: (text: string | null) => void;
@@ -124,6 +129,7 @@ export const useSystemStore = create<SystemStoreState>((set, get) => ({
   highContrast: false,
   speechRate: 1.0,
   voiceGender: 'female',
+  dominantHand: 'right',
   reduceMotion: false,
   isFlipped180: false,
   speakingText: null,
@@ -161,6 +167,10 @@ export const useSystemStore = create<SystemStoreState>((set, get) => ({
   },
   setVoiceGender: (voiceGender) => {
     set({ voiceGender });
+    notifyPersist(get());
+  },
+  setDominantHand: (dominantHand) => {
+    set({ dominantHand });
     notifyPersist(get());
   },
   setReduceMotion: (reduceMotion) => set({ reduceMotion }),
@@ -259,6 +269,7 @@ export const useSystemStore = create<SystemStoreState>((set, get) => ({
         highContrast: snapshot.highContrast ?? s.highContrast,
         speechRate: snapshot.speechRate ?? s.speechRate,
         voiceGender: snapshot.voiceGender ?? s.voiceGender,
+        dominantHand: snapshot.dominantHand ?? s.dominantHand,
         emergencyInfo: snapshot.emergencyInfo ?? s.emergencyInfo,
         onboardingStatus: snapshot.onboardingStatus ?? s.onboardingStatus,
         accountEnabled: isAccEnabled,

@@ -108,7 +108,17 @@ export interface CardsUiState {
   pinnedCards: CardRecord[];
   lastError: string | null;
   undoAvailableUntilMs: number | null;
+  isHydrating: boolean;
+  hasHydrated: boolean;
+  isSyncing: boolean;
+  lastSyncAtMs: number | null;
+  syncError: string | null;
   hydrateSqlite: () => Promise<void>;
+  setSyncingState: (patch: {
+    isSyncing?: boolean;
+    lastSyncAtMs?: number | null;
+    syncError?: string | null;
+  }) => void;
   listCards: (filter?: { scope?: CardFilterScope; topic?: string; query?: string }) => CardRecord[];
   getPinnedCards: () => CardRecord[];
   createCard: (input: { content: string; topic?: string; pinned?: boolean }) => void;
@@ -124,10 +134,26 @@ export const useCardsStore = create<CardsUiState>((set, get) => ({
   pinnedCards: cardStoreInstance.getPinnedCards(),
   lastError: null,
   undoAvailableUntilMs: null,
+  isHydrating: false,
+  hasHydrated: false,
+  isSyncing: false,
+  lastSyncAtMs: null,
+  syncError: null,
+
+  setSyncingState: (patch) =>
+    set((s) => ({
+      isSyncing: patch.isSyncing ?? s.isSyncing,
+      lastSyncAtMs: patch.lastSyncAtMs !== undefined ? patch.lastSyncAtMs : s.lastSyncAtMs,
+      syncError: patch.syncError !== undefined ? patch.syncError : s.syncError,
+    })),
 
   hydrateSqlite: async () => {
+    set({ isHydrating: true });
     const db = await getSqliteDb();
-    if (!db) return;
+    if (!db) {
+      set({ isHydrating: false, hasHydrated: true });
+      return;
+    }
 
     try {
       const cardRows = await db.getAllAsync<{
@@ -186,6 +212,8 @@ export const useCardsStore = create<CardsUiState>((set, get) => ({
       }
     } catch {
       // Safe fallback when SQLite rows are empty or unreadable in tests.
+    } finally {
+      set({ isHydrating: false, hasHydrated: true });
     }
   },
 
