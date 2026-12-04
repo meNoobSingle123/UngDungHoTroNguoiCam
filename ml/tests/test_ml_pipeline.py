@@ -12,7 +12,12 @@ import unittest
 import numpy as np
 
 from ml.src.bundle import build_bundle_meta, export_recognizer_bundle
-from ml.src.dataset import augment_sequence_262, mirror_sequence_262, signer_independent_split
+from ml.src.dataset import (
+    augment_sequence_262,
+    group_kfold_splits,
+    mirror_sequence_262,
+    signer_independent_split,
+)
 from ml.src.features import FEATURE_DIM, WINDOW_STEPS, build_sequence_30x262
 from ml.src.model import (
     SUPPORTED_BACKBONES,
@@ -250,6 +255,20 @@ class MlPipelineTests(unittest.TestCase):
         top_c = train_mod._top_confusions(cm, ["none", "xin_chao", "cam_on"])
         self.assertEqual(len(top_c), 2)
 
+        mis = train_mod._collect_misclassified_clips(
+            y_true=y_true,
+            y_pred=y_pred,
+            probs=probs_mock,
+            labels=labels,
+            test_signers=np.array(["s1", "s1", "s2", "s2", "s3", "s3"]),
+            clip_ids=np.array([f"c{i}.mp4" for i in range(6)]),
+            brightness=luma,
+            hand_rates=np.ones(6, dtype=np.float32),
+            durations=np.full(6, 1.5, dtype=np.float32),
+        )
+        self.assertEqual(len(mis), 2)
+        self.assertEqual({m["clipId"] for m in mis}, {"c2.mp4", "c5.mp4"})
+
         per_word_acc = {w: (0.94 if w in cfg["stages"]["stage1"] else 0.0) for w in word_ids}
         meta = build_bundle_meta(
             version=cfg["bundleVersion"],
@@ -280,6 +299,90 @@ class MlPipelineTests(unittest.TestCase):
             )
             self.assertEqual(proc.returncode, 0, msg=proc.stdout + proc.stderr)
             self.assertIn("Bundle validation PASSED", proc.stdout)
+
+    def test_front_closeup_missing_hips_matches_back_cam_and_group_kfold(self) -> None:
+        t_full = PrimarySignerTracker()
+        t_front = PrimarySignerTracker()
+        sels_full, sels_front = [], []
+        for step in range(15):
+            dx = step * 0.003
+            p_full = _make_pose(center_x=0.5, shoulder_w=0.22, wrist_l=(0.60 + dx, 0.52), wrist_r=(0.40, 0.52))
+            p_front = p_full.copy()
+            # Simulate close-up front camera where hips (23, 24) fall outside frame & have garbage coords
+            p_front[23] = [0.95, 1.45, 0.2, 0.0]
+            p_front[24] = [0.05, 1.45, 0.2, 0.0]
+            hands = [DetectedHand(_make_hand((0.60 + dx, 0.52)), "left", 0.94)]
+            sels_full.append(t_full.process_frame([p_full], hands))
+            sels_front.append(t_front.process_frame([p_front], hands))
+
+        seq_full = build_sequence_30x262(sels_full)
+        seq_front = build_sequence_30x262(sels_front)
+        # Missing hips zeroed cleanly at indices 153..158 (last 2 of 11 upper pose joints)
+        self.assertTrue(np.all(seq_front[:, 153:159] == 0.0))
+        # Hands + upper pose (excluding hips) + velocities + distances must match identically
+        np.testing.assert_allclose(seq_full[:, :153], seq_front[:, :153], atol=1e-4)
+        np.testing.assert_allclose(seq_full[:, 159:], seq_front[:, 159:], atol=1e-4)
+
+        signers = [f"s{i // 4:02d}" for i in range(60)]  # 15 signers
+        labels = [i % 5 for i in range(60)]
+        folds = group_kfold_splits(signers, labels, n_folds=5, seed=42)
+        self.assertEqual(len(folds), 5)
+        seen_test_signers = set()
+        for tr, va, te in folds:
+            tr_s, va_s, te_s = {signers[i] for i in tr}, {signers[i] for i in va}, {signers[i] for i in te}
+            self.assertTrue(tr_s.isdisjoint(va_s))
+            self.assertTrue(tr_s.isdisjoint(te_s))
+            self.assertTrue(va_s.isdisjoint(te_s))
+            seen_test_signers.update(te_s)
+        self.assertEqual(len(seen_test_signers), 15)
+
+    def test_sliding_window_video_reads_full_multi_sign_sequence_and_sha256_dedupe(self) -> None:
+        spec_pv = importlib.util.spec_from_file_location(
+            "predict_video", REPO_ROOT / "ml/scripts/05_predict_video.py"
+        )
+        assert spec_pv is not None and spec_pv.loader is not None
+        pv_mod = importlib.util.module_from_spec(spec_pv)
+        spec_pv.loader.exec_module(pv_mod)
+
+        labels = json.loads((REPO_ROOT / "ml/config/vsl_hcm_v1.json").read_text(encoding="utf-8"))["labels"]
+
+        def prob_vec(word: str, conf: float) -> np.ndarray:
+            v = np.full(len(labels), (1.0 - conf) / (len(labels) - 1), dtype=np.float32)
+            v[labels.index(word)] = conf
+            return v
+
+        # Timeline: none -> brief 1-frame spike -> xin_chao (600ms) -> none -> toi (600ms) -> none -> an (600ms)
+        stream = [
+            (0, prob_vec("none", 0.90)),
+            (200, prob_vec("cam_on", 0.88)),   # brief transient < 500ms must be ignored
+            (400, prob_vec("none", 0.90)),
+            (600, prob_vec("xin_chao", 0.92)),
+            (900, prob_vec("xin_chao", 0.93)),
+            (1200, prob_vec("xin_chao", 0.94)),  # locks xin_chao
+            (1500, prob_vec("none", 0.91)),
+            (2100, prob_vec("toi", 0.90)),
+            (2400, prob_vec("toi", 0.91)),
+            (2700, prob_vec("toi", 0.92)),      # locks toi
+            (3000, prob_vec("none", 0.93)),
+            (3600, prob_vec("an", 0.91)),
+            (3900, prob_vec("an", 0.92)),
+            (4200, prob_vec("an", 0.93)),       # locks an
+        ]
+        res = pv_mod.decode_sliding_window_probs([p for _, p in stream], [t for t, _ in stream], labels)
+        self.assertEqual(res["lockedWords"], ["xin_chao", "toi", "an"])
+
+        spec_ex = importlib.util.spec_from_file_location(
+            "extract_videos", REPO_ROOT / "ml/scripts/02_extract_videos.py"
+        )
+        assert spec_ex is not None and spec_ex.loader is not None
+        ex_mod = importlib.util.module_from_spec(spec_ex)
+        spec_ex.loader.exec_module(ex_mod)
+        with tempfile.TemporaryDirectory() as td:
+            f1 = Path(td) / "a.mp4"
+            f2 = Path(td) / "b.mp4"
+            f1.write_bytes(b"same-video-bytes")
+            f2.write_bytes(b"same-video-bytes")
+            self.assertEqual(ex_mod.file_sha256(f1), ex_mod.file_sha256(f2))
 
 
 if __name__ == "__main__":

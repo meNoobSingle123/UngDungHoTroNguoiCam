@@ -60,8 +60,11 @@ def extract_static_frame_262(selection: PrimaryFrameSelection) -> np.ndarray:
     else:
         rh = None
 
-    pose_subset = selection.pose_landmarks[list(UPPER_POSE_INDICES), :3]
-    pose_norm = normalize_points(pose_subset, mid, scale)
+    pose_subset_full = selection.pose_landmarks[list(UPPER_POSE_INDICES), :]
+    pose_norm = normalize_points(pose_subset_full[:, :3], mid, scale)
+    # Zero out invisible joints (e.g., hips cut off on close-up front camera) for cross-camera parity.
+    invisible_mask = pose_subset_full[:, 3] < 0.35
+    pose_norm[invisible_mask] = 0.0
     out[126:159] = pose_norm.reshape(-1)
 
     out[260] = 1.0

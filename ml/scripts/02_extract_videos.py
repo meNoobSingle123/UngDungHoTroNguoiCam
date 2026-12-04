@@ -1,8 +1,9 @@
-"""Extract (N, 30, 262) dataset + lighting/sharpness quality metrics from raw videos."""
+"""Extract (N, 30, 262) dataset + lighting, duration & SHA256 dedupe guard from raw videos."""
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import sys
@@ -21,18 +22,31 @@ from ml.src.primary_signer import DetectedHand, PrimarySignerConfig, PrimarySign
 VIDEO_EXTS = {".mp4", ".mov", ".avi", ".mkv"}
 
 
+def file_sha256(path: Path) -> str:
+    """Compute SHA256 digest of a video file to guard against accidental cross-signer duplicates."""
+    h = hashlib.sha256()
+    with path.open("rb") as fp:
+        for chunk in iter(lambda: fp.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
 def _extract_single_video(
     video_path: Path,
     pose_landmarker: object,
     hand_landmarker: object,
     tracker_cfg: PrimarySignerConfig,
-) -> tuple[np.ndarray, float, float, float, float]:
+) -> tuple[np.ndarray, float, float, float, float, float]:
     import cv2
     import mediapipe as mp
 
     cap = cv2.VideoCapture(str(video_path))
     if not cap.isOpened():
         raise RuntimeError(f"Cannot open video: {video_path}")
+
+    fps = float(cap.get(cv2.CAP_PROP_FPS) or 30.0)
+    if not np.isfinite(fps) or fps <= 1.0 or fps > 120.0:
+        fps = 30.0
 
     tracker = PrimarySignerTracker(tracker_cfg)
     selections = []
@@ -90,14 +104,15 @@ def _extract_single_video(
         cap.release()
 
     if len(selections) == 0:
-        return np.zeros((WINDOW_STEPS, FEATURE_DIM), dtype=np.float32), 0.0, 0.0, 0.0, 0.0
+        return np.zeros((WINDOW_STEPS, FEATURE_DIM), dtype=np.float32), 0.0, 0.0, 0.0, 0.0, 0.0
 
     seq = build_sequence_30x262(selections, target_steps=WINDOW_STEPS)
     hand_rate = valid_hand_frames / len(selections)
     pose_rate = valid_pose_frames / len(selections)
     mean_luma = float(np.mean(luma_values)) if luma_values else 0.0
     mean_blur = float(np.mean(blur_values)) if blur_values else 0.0
-    return seq, float(hand_rate), float(pose_rate), mean_luma, mean_blur
+    duration_sec = float(len(selections) / fps)
+    return seq, float(hand_rate), float(pose_rate), mean_luma, mean_blur, duration_sec
 
 
 def main() -> None:
@@ -143,7 +158,10 @@ def main() -> None:
     )
 
     raw_root = Path(args.raw_dir)
-    jobs: List[tuple[str, str, Path]] = []
+    jobs: List[tuple[str, str, Path, str]] = []
+    seen_hashes: Dict[str, str] = {}
+    duplicates: List[dict] = []
+
     for signer_dir in sorted(p for p in raw_root.iterdir() if p.is_dir()):
         signer_id = signer_dir.name
         for word_dir in sorted(p for p in signer_dir.iterdir() if p.is_dir()):
@@ -152,7 +170,13 @@ def main() -> None:
                 continue
             for vpath in sorted(word_dir.iterdir()):
                 if vpath.is_file() and vpath.suffix.lower() in VIDEO_EXTS:
-                    jobs.append((signer_id, wid, vpath))
+                    rel_id = f"{signer_id}/{wid}/{vpath.name}"
+                    digest = file_sha256(vpath)
+                    if digest in seen_hashes:
+                        duplicates.append({"duplicate": rel_id, "original": seen_hashes[digest]})
+                        continue
+                    seen_hashes[digest] = rel_id
+                    jobs.append((signer_id, wid, vpath, rel_id))
 
     if not jobs:
         raise SystemExit(f"Khong tim thay video hop le trong {raw_root}")
@@ -160,30 +184,32 @@ def main() -> None:
     features_list: List[np.ndarray] = []
     y_list: List[int] = []
     signers_list: List[str] = []
+    clip_ids_list: List[str] = []
     hand_rates: List[float] = []
     pose_rates: List[float] = []
     brightness_list: List[float] = []
     blur_list: List[float] = []
+    durations_list: List[float] = []
     skipped: List[dict] = []
 
     with (
         vision.PoseLandmarker.create_from_options(pose_opts) as pose_lm,
         vision.HandLandmarker.create_from_options(hand_opts) as hand_lm,
     ):
-        for signer_id, wid, vpath in tqdm(jobs, desc="Extracting 30x262"):
-            seq, h_rate, p_rate, mean_luma, mean_blur = _extract_single_video(
+        for signer_id, wid, vpath, rel_id in tqdm(jobs, desc="Extracting 30x262"):
+            seq, h_rate, p_rate, mean_luma, mean_blur, dur_sec = _extract_single_video(
                 vpath, pose_lm, hand_lm, tracker_cfg
             )
             valid_hands = int(np.sum((seq[:, 258] > 0.5) | (seq[:, 259] > 0.5)))
             has_pose = int(np.sum(seq[:, 260] > 0.5))
 
-            if has_pose < 8 or (wid != "none" and valid_hands < min_valid_hand_frames):
+            if has_pose < 8 or dur_sec < 0.35 or (wid != "none" and valid_hands < min_valid_hand_frames):
                 skipped.append(
                     {
-                        "file": vpath.name,
-                        "word": wid,
+                        "clipId": rel_id,
                         "pose_steps": has_pose,
                         "hand_steps": valid_hands,
+                        "durationSec": round(dur_sec, 2),
                         "brightness": round(mean_luma, 1),
                     }
                 )
@@ -192,10 +218,12 @@ def main() -> None:
             features_list.append(seq)
             y_list.append(label_to_idx[wid])
             signers_list.append(signer_id)
+            clip_ids_list.append(rel_id)
             hand_rates.append(h_rate)
             pose_rates.append(p_rate)
             brightness_list.append(mean_luma)
             blur_list.append(mean_blur)
+            durations_list.append(dur_sec)
 
     out_path = Path(args.out_npz)
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -204,34 +232,44 @@ def main() -> None:
     signers = np.asarray(signers_list)
     brightness_arr = np.asarray(brightness_list, dtype=np.float32)
     blur_arr = np.asarray(blur_list, dtype=np.float32)
+    durations_arr = np.asarray(durations_list, dtype=np.float32)
 
     np.savez_compressed(
         out_path,
         X=X,
         y=y,
         signer_ids=signers,
+        clip_ids=np.asarray(clip_ids_list),
         hand_rates=np.asarray(hand_rates, dtype=np.float32),
         pose_rates=np.asarray(pose_rates, dtype=np.float32),
         brightness=brightness_arr,
         blur_scores=blur_arr,
+        durations_sec=durations_arr,
         labels=np.asarray(labels),
         preprocess_version=np.asarray([cfg["preprocessVersion"]]),
     )
 
     per_word_counts = {labels[i]: int(np.sum(y == i)) for i in range(len(labels)) if np.any(y == i)}
     manifest = {
-        "totalVideosScanned": len(jobs),
+        "totalVideosScanned": len(jobs) + len(duplicates),
+        "duplicatesRemoved": len(duplicates),
         "keptSamples": int(len(X)),
         "skippedCount": len(skipped),
         "uniqueSigners": len(set(signers_list)),
         "meanHandRate": round(float(np.mean(hand_rates)), 4) if hand_rates else 0.0,
         "meanPoseRate": round(float(np.mean(pose_rates)), 4) if pose_rates else 0.0,
+        "durationSummarySec": {
+            "min": round(float(np.min(durations_arr)), 2) if len(durations_arr) else 0.0,
+            "median": round(float(np.median(durations_arr)), 2) if len(durations_arr) else 0.0,
+            "max": round(float(np.max(durations_arr)), 2) if len(durations_arr) else 0.0,
+        },
         "lightingDistribution": {
             "dark_lt70": int(np.sum(brightness_arr < 70)),
             "normal_70_170": int(np.sum((brightness_arr >= 70) & (brightness_arr <= 170))),
             "bright_gt170": int(np.sum(brightness_arr > 170)),
         },
         "perWordKeptCounts": per_word_counts,
+        "duplicatePairs": duplicates[:30],
         "skippedSamples": skipped[:50],
     }
     out_path.with_suffix(".manifest.json").write_text(
@@ -239,7 +277,7 @@ def main() -> None:
     )
     print(
         f"Saved {X.shape} to {out_path} | Signers={manifest['uniqueSigners']} | "
-        f"MeanHandRate={manifest['meanHandRate']:.1%} | Skipped={len(skipped)}"
+        f"DuplicatesSkipped={len(duplicates)} | MeanHandRate={manifest['meanHandRate']:.1%}"
     )
 
 

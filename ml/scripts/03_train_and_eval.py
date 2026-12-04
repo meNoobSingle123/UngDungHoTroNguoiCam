@@ -1,4 +1,4 @@
-"""Train, compare backbones, calibrate probabilities, and print full metrics tables."""
+"""Train, GroupKFold-validate, benchmark TFLite latency & inspect per-clip errors."""
 
 from __future__ import annotations
 
@@ -6,9 +6,12 @@ import argparse
 import csv
 import json
 from pathlib import Path
+import platform
+import shutil
+import subprocess
 import sys
 import time
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List
 
 import numpy as np
 
@@ -16,7 +19,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from ml.src.dataset import augment_sequence_262, signer_independent_split
+from ml.src.dataset import augment_sequence_262, group_kfold_splits, signer_independent_split
 from ml.src.model import (
     SUPPORTED_BACKBONES,
     build_vsl_temporal_model,
@@ -84,7 +87,7 @@ def _compute_lighting_breakdown(
     y_true: np.ndarray,
     y_pred: np.ndarray,
     brightness: np.ndarray | None,
-) -> Dict[str, Dict[str, float]]:
+) -> Dict[str, Dict[str, Any]]:
     if brightness is None or len(brightness) != len(y_true):
         return {}
     buckets = {
@@ -92,7 +95,7 @@ def _compute_lighting_breakdown(
         "normal (70-170)": (brightness >= 70) & (brightness <= 170),
         "bright (>170)": brightness > 170,
     }
-    out: Dict[str, Dict[str, float]] = {}
+    out: Dict[str, Dict[str, Any]] = {}
     for name, mask in buckets.items():
         cnt = int(np.sum(mask))
         if cnt > 0:
@@ -132,6 +135,71 @@ def _top_confusions(
     return pairs[:top_k]
 
 
+def _collect_misclassified_clips(
+    y_true: np.ndarray,
+    y_pred: np.ndarray,
+    probs: np.ndarray,
+    labels: List[str],
+    test_signers: np.ndarray,
+    clip_ids: np.ndarray | None,
+    brightness: np.ndarray | None,
+    hand_rates: np.ndarray | None,
+    durations: np.ndarray | None,
+) -> List[Dict[str, Any]]:
+    rows: List[Dict[str, Any]] = []
+    for idx in range(len(y_true)):
+        t_i = int(y_true[idx])
+        p_i = int(y_pred[idx])
+        if t_i == p_i:
+            continue
+        rows.append(
+            {
+                "clipId": str(clip_ids[idx]) if clip_ids is not None else f"test_idx_{idx}",
+                "signerId": str(test_signers[idx]),
+                "trueWord": labels[t_i],
+                "predictedWord": labels[p_i],
+                "predProb": round(float(probs[idx, p_i]), 4),
+                "trueWordProb": round(float(probs[idx, t_i]), 4),
+                "handRate": round(float(hand_rates[idx]), 3) if hand_rates is not None else None,
+                "brightness": round(float(brightness[idx]), 1) if brightness is not None else None,
+                "durationSec": round(float(durations[idx]), 2) if durations is not None else None,
+            }
+        )
+    rows.sort(key=lambda r: -r["predProb"])
+    return rows
+
+
+def _measure_tflite_latency(
+    tflite_path: Path,
+    sample_30x262: np.ndarray,
+    warmup: int = 15,
+    runs: int = 80,
+) -> Dict[str, float]:
+    import tensorflow as tf
+
+    interpreter = tf.lite.Interpreter(model_path=str(tflite_path))
+    interpreter.allocate_tensors()
+    in_det = interpreter.get_input_details()[0]
+    arr = np.asarray(sample_30x262, dtype=np.float32)[None, :, :]
+    for _ in range(warmup):
+        interpreter.set_tensor(in_det["index"], arr)
+        interpreter.invoke()
+
+    timings_ms = []
+    for _ in range(runs):
+        t0 = time.perf_counter()
+        interpreter.set_tensor(in_det["index"], arr)
+        interpreter.invoke()
+        timings_ms.append((time.perf_counter() - t0) * 1000.0)
+
+    t_arr = np.asarray(timings_ms, dtype=np.float64)
+    return {
+        "p50Ms": round(float(np.percentile(t_arr, 50)), 3),
+        "p95Ms": round(float(np.percentile(t_arr, 95)), 3),
+        "meanMs": round(float(np.mean(t_arr)), 3),
+    }
+
+
 def _print_table(headers: List[str], rows: List[List[str]]) -> None:
     widths = [len(h) for h in headers]
     for r in rows:
@@ -151,6 +219,9 @@ def _save_dashboard_png(
     cm: np.ndarray,
     active_labels: List[str],
     per_word_rows: List[Dict[str, Any]],
+    y_true: np.ndarray,
+    probs: np.ndarray,
+    lighting_stats: Dict[str, Dict[str, Any]],
     target_acc: float,
     title: str,
 ) -> None:
@@ -159,13 +230,13 @@ def _save_dashboard_png(
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
-    fig, axes = plt.subplots(2, 2, figsize=(16, 12))
+    fig, axes = plt.subplots(2, 3, figsize=(20, 12))
     fig.suptitle(title, fontsize=15, fontweight="bold")
 
     epochs = range(1, len(history.get("loss", [])) + 1)
     axes[0, 0].plot(epochs, history.get("loss", []), label="Train Loss", linewidth=2)
     axes[0, 0].plot(epochs, history.get("val_loss", []), label="Val Loss", linewidth=2)
-    axes[0, 0].set_title("Loss theo Epoch")
+    axes[0, 0].set_title("1. Loss theo Epoch")
     axes[0, 0].set_xlabel("Epoch")
     axes[0, 0].grid(True, alpha=0.3)
     axes[0, 0].legend()
@@ -174,15 +245,38 @@ def _save_dashboard_png(
     axes[0, 1].plot(epochs, [v * 100 for v in history.get("val_accuracy", [])], label="Val Acc (%)", linewidth=2)
     axes[0, 1].axhline(90, color="orange", linestyle="--", label="Muc tieu 90%")
     axes[0, 1].axhline(95, color="green", linestyle=":", label="Chuan manh 95%")
-    axes[0, 1].set_title("Accuracy theo Epoch")
+    axes[0, 1].set_title("2. Accuracy theo Epoch")
     axes[0, 1].set_xlabel("Epoch")
     axes[0, 1].set_ylim(0, 103)
     axes[0, 1].grid(True, alpha=0.3)
     axes[0, 1].legend()
 
+    # Reliability calibration curve
+    top1_p = np.max(probs, axis=-1)
+    top1_pred = np.argmax(probs, axis=-1)
+    correct = (top1_pred == y_true).astype(np.float64)
+    bin_confs, bin_accs = [], []
+    for b in range(10):
+        lo, hi = b * 0.1, (b + 1) * 0.1
+        mask = (top1_p >= lo) & (top1_p <= hi if b == 9 else top1_p < hi)
+        if np.any(mask):
+            bin_confs.append(float(np.mean(top1_p[mask])) * 100)
+            bin_accs.append(float(np.mean(correct[mask])) * 100)
+    axes[0, 2].plot([0, 100], [0, 100], linestyle="--", color="gray", label="Ly tuong (chuan)")
+    if bin_confs:
+        axes[0, 2].plot(bin_confs, bin_accs, marker="o", linewidth=2, label="Sau Temperature")
+    axes[0, 2].axvline(80, color="red", linestyle=":", label="Nguong khoa App (80%)")
+    axes[0, 2].set_title("3. Reliability Diagram (Do tin cay that)")
+    axes[0, 2].set_xlabel("Confidence du doan (%)")
+    axes[0, 2].set_ylabel("Ty le dung thuc te (%)")
+    axes[0, 2].set_xlim(0, 105)
+    axes[0, 2].set_ylim(0, 105)
+    axes[0, 2].grid(True, alpha=0.3)
+    axes[0, 2].legend()
+
     # Confusion matrix heatmap
     im = axes[1, 0].imshow(cm, cmap="Blues")
-    axes[1, 0].set_title("Confusion Matrix (Tap Test Nguoi La)")
+    axes[1, 0].set_title("4. Confusion Matrix (Tap Test Nguoi La)")
     axes[1, 0].set_xticks(range(len(active_labels)))
     axes[1, 0].set_xticklabels(active_labels, rotation=45, ha="right", fontsize=8)
     axes[1, 0].set_yticks(range(len(active_labels)))
@@ -202,7 +296,7 @@ def _save_dashboard_png(
                 )
     fig.colorbar(im, ax=axes[1, 0], fraction=0.046, pad=0.04)
 
-    # Per-word sorted bar chart (strongest to weakest)
+    # Per-word bar chart
     words_sorted = [r["word"] for r in per_word_rows]
     accs_sorted = [r["accuracy"] * 100 for r in per_word_rows]
     colors = [
@@ -213,14 +307,45 @@ def _save_dashboard_png(
     axes[1, 1].axvline(target_acc * 100, color="navy", linestyle="--", label=f"Bat tu ({target_acc:.0%})")
     axes[1, 1].axvline(95, color="green", linestyle=":", label="95%")
     axes[1, 1].set_xlim(0, 105)
-    axes[1, 1].set_title("Do chinh xac tung tu (Manh -> Yeu)")
+    axes[1, 1].set_title("5. Do chinh xac tung tu (Manh -> Yeu)")
     axes[1, 1].set_xlabel("Accuracy (%)")
     axes[1, 1].grid(True, axis="x", alpha=0.3)
     axes[1, 1].legend()
 
-    plt.tight_layout(rect=[0, 0.02, 1, 0.96])
+    # Lighting accuracy breakdown
+    if lighting_stats:
+        l_names = list(lighting_stats.keys())
+        l_accs = [lighting_stats[k]["accuracy"] * 100 for k in l_names]
+        axes[1, 2].bar(l_names, l_accs, color=["#334155", "#2563EB", "#F59E0B"][: len(l_names)])
+        axes[1, 2].axhline(90, color="green", linestyle="--", label="Muc tieu 90%")
+        axes[1, 2].set_ylim(0, 105)
+        axes[1, 2].set_title("6. Accuracy theo Dieu kien Anh sang")
+        axes[1, 2].set_ylabel("Accuracy (%)")
+        axes[1, 2].grid(True, axis="y", alpha=0.3)
+        axes[1, 2].legend()
+    else:
+        axes[1, 2].axis("off")
+
+    plt.tight_layout(rect=[0, 0.02, 1, 0.95])
     plt.savefig(out_path, dpi=160)
     plt.close(fig)
+
+
+def _expand_train_with_augment(
+    X_train_base: np.ndarray,
+    y_train_base: np.ndarray,
+    augment_factor: int,
+    seed: int,
+) -> tuple[np.ndarray, np.ndarray]:
+    rng = np.random.default_rng(seed)
+    aug_X = [X_train_base]
+    aug_y = [y_train_base]
+    for _ in range(max(0, augment_factor)):
+        aug_X.append(
+            np.stack([augment_sequence_262(seq, rng, allow_mirror=True) for seq in X_train_base], axis=0)
+        )
+        aug_y.append(y_train_base)
+    return np.concatenate(aug_X, axis=0), np.concatenate(aug_y, axis=0)
 
 
 def _train_single_backbone(
@@ -233,18 +358,25 @@ def _train_single_backbone(
     y_test: np.ndarray,
     labels: List[str],
     active_idx: List[int],
-    class_weight: Dict[int, float],
     cfg: Dict[str, Any],
-    out_dir: Path,
+    run_dir: Path,
     epochs: int,
     batch_size: int,
     seed: int,
+    verbose: int = 2,
 ) -> Dict[str, Any]:
     import tensorflow as tf
     from sklearn.metrics import confusion_matrix, f1_score
 
     tf.keras.utils.set_random_seed(seed)
     t0 = time.perf_counter()
+
+    counts = {idx: int(np.sum(y_train == idx)) for idx in active_idx}
+    max_cnt = max(counts.values())
+    class_weight = {
+        idx: (float(max_cnt / max(counts.get(idx, 1), 1)) if idx in active_idx else 0.0)
+        for idx in range(len(labels))
+    }
 
     model = build_vsl_temporal_model(
         num_classes=len(labels),
@@ -260,7 +392,6 @@ def _train_single_backbone(
         metrics=["accuracy"],
     )
 
-    run_dir = out_dir / "runs" / backbone
     run_dir.mkdir(parents=True, exist_ok=True)
     best_keras = run_dir / "best_model.keras"
 
@@ -276,7 +407,6 @@ def _train_single_backbone(
         ),
     ]
 
-    print(f"\n>>> Training backbone: {backbone} (params={param_count:,}) <<<")
     hist = model.fit(
         X_train,
         y_train,
@@ -285,7 +415,7 @@ def _train_single_backbone(
         batch_size=batch_size,
         class_weight=class_weight,
         callbacks=callbacks,
-        verbose=2,
+        verbose=verbose,
     )
 
     val_raw_logits = compute_masked_active_logits(model.predict(X_val, verbose=0), active_idx)
@@ -300,6 +430,7 @@ def _train_single_backbone(
         steps=int(cfg["steps"]),
         features=int(cfg["features"]),
     )
+    latency = _measure_tflite_latency(tflite_path, X_test[0])
 
     test_raw_logits = compute_masked_active_logits(model.predict(X_test, verbose=0), active_idx)
     test_probs = softmax_logits(test_raw_logits, temperature=temperature)
@@ -317,8 +448,6 @@ def _train_single_backbone(
     )
     cm = confusion_matrix(y_test, test_pred, labels=active_idx)
     elapsed_s = round(time.perf_counter() - t0, 1)
-
-    # Composite selection score prioritizes accuracy, macro-F1, and low false alarms on `none`.
     composite = test_acc * 0.5 + test_macro_f1 * 0.35 + (1.0 - op_metrics["noneFalsePositiveRate"]) * 0.15
 
     return {
@@ -330,6 +459,7 @@ def _train_single_backbone(
         "testMacroF1": round(test_macro_f1, 4),
         "temperature": temperature,
         "tfliteKB": round(tflite_path.stat().st_size / 1024.0, 1),
+        "latencyMs": latency,
         "trainSeconds": elapsed_s,
         "compositeScore": round(composite, 4),
         "operatingPoint": op_metrics,
@@ -344,22 +474,14 @@ def _train_single_backbone(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Train & compare VSL-HCM models with full diagnostics.")
+    parser = argparse.ArgumentParser(description="Train, K-Fold CV & benchmark VSL-HCM models.")
     parser.add_argument("--config", default=str(REPO_ROOT / "ml/config/vsl_hcm_v1.json"))
     parser.add_argument("--dataset", required=True, help="Path to extracted .npz file")
     parser.add_argument("--stage", choices=["stage1", "stage2"], default="stage1")
     parser.add_argument("--out-dir", default=str(REPO_ROOT / "ml/artifacts/hcm_v1"))
-    parser.add_argument(
-        "--backbone",
-        choices=list(SUPPORTED_BACKBONES),
-        default="tcn_bigru",
-        help="Single backbone when --compare-backbones is off.",
-    )
-    parser.add_argument(
-        "--compare-backbones",
-        action="store_true",
-        help="Train all 3 backbones (tcn_bigru, tcn_only, bigru_only) and pick strongest.",
-    )
+    parser.add_argument("--backbone", choices=list(SUPPORTED_BACKBONES), default="tcn_bigru")
+    parser.add_argument("--compare-backbones", action="store_true")
+    parser.add_argument("--k-folds", type=int, default=0, help="If >=3, run signer GroupKFold CV for Mean+/-Std.")
     parser.add_argument("--epochs", type=int, default=80)
     parser.add_argument("--batch-size", type=int, default=32)
     parser.add_argument("--augment-factor", type=int, default=4)
@@ -376,11 +498,17 @@ def main() -> None:
     X_all = np.asarray(data["X"], dtype=np.float32)
     y_all = np.asarray(data["y"], dtype=np.int64)
     signers_all = np.asarray(data["signer_ids"], dtype=str)
+    clip_ids_all = np.asarray(data["clip_ids"], dtype=str) if "clip_ids" in data else None
     brightness_all = np.asarray(data["brightness"], dtype=np.float32) if "brightness" in data else None
+    hand_rates_all = np.asarray(data["hand_rates"], dtype=np.float32) if "hand_rates" in data else None
+    durations_all = np.asarray(data["durations_sec"], dtype=np.float32) if "durations_sec" in data else None
 
     keep = np.isin(y_all, active_idx)
     X, y, signers = X_all[keep], y_all[keep], signers_all[keep]
+    clip_ids_keep = clip_ids_all[keep] if clip_ids_all is not None else None
     brightness_keep = brightness_all[keep] if brightness_all is not None else None
+    hand_rates_keep = hand_rates_all[keep] if hand_rates_all is not None else None
+    durations_keep = durations_all[keep] if durations_all is not None else None
 
     splits = cfg["collectionPlan"]["splits"]
     tr_idx, va_idx, te_idx = signer_independent_split(
@@ -396,7 +524,6 @@ def main() -> None:
     X_val, y_val = X[va_idx], y[va_idx]
     X_test, y_test = X[te_idx], y[te_idx]
     test_signers = signers[te_idx]
-    test_brightness = brightness_keep[te_idx] if brightness_keep is not None else None
 
     print("==================== 1. BANG KIEM TRA DU LIEU ====================")
     _print_table(
@@ -408,74 +535,108 @@ def main() -> None:
         ],
     )
 
-    rng = np.random.default_rng(args.seed)
-    aug_X = [X_train_base]
-    aug_y = [y_train_base]
-    for _ in range(max(0, args.augment_factor)):
-        aug_X.append(
-            np.stack([augment_sequence_262(seq, rng, allow_mirror=True) for seq in X_train_base], axis=0)
-        )
-        aug_y.append(y_train_base)
-    X_train = np.concatenate(aug_X, axis=0)
-    y_train = np.concatenate(aug_y, axis=0)
+    X_train, y_train = _expand_train_with_augment(X_train_base, y_train_base, args.augment_factor, args.seed)
     print(f"Sau augment x{args.augment_factor}: Train={len(X_train)} mau | Active classes={len(active_idx)} ({args.stage})")
-
-    counts = {idx: int(np.sum(y_train == idx)) for idx in active_idx}
-    max_cnt = max(counts.values())
-    class_weight = {
-        idx: (float(max_cnt / max(counts.get(idx, 1), 1)) if idx in active_idx else 0.0)
-        for idx in range(len(labels))
-    }
 
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     backbones_to_run = list(SUPPORTED_BACKBONES) if args.compare_backbones else [args.backbone]
 
-    results = [
-        _train_single_backbone(
-            backbone=b,
-            X_train=X_train,
-            y_train=y_train,
-            X_val=X_val,
-            y_val=y_val,
-            X_test=X_test,
-            y_test=y_test,
-            labels=labels,
-            active_idx=active_idx,
-            class_weight=class_weight,
-            cfg=cfg,
-            out_dir=out_dir,
-            epochs=args.epochs,
-            batch_size=args.batch_size,
-            seed=args.seed,
+    results = []
+    for b in backbones_to_run:
+        print(f"\n>>> Training backbone: {b} <<<")
+        results.append(
+            _train_single_backbone(
+                backbone=b,
+                X_train=X_train,
+                y_train=y_train,
+                X_val=X_val,
+                y_val=y_val,
+                X_test=X_test,
+                y_test=y_test,
+                labels=labels,
+                active_idx=active_idx,
+                cfg=cfg,
+                run_dir=out_dir / "runs" / b,
+                epochs=args.epochs,
+                batch_size=args.batch_size,
+                seed=args.seed,
+            )
         )
-        for b in backbones_to_run
-    ]
 
     results.sort(key=lambda r: (-r["compositeScore"], -r["testAcc"]))
     best = results[0]
 
     print("\n==================== 2. SO SANH CAC MO HINH (LEADERBOARD) ====================")
-    lb_rows = [
-        [
-            r["backbone"] + (" *CHON*" if r["backbone"] == best["backbone"] else ""),
-            f"{r['params']:,}",
-            f"{r['testAcc']:.2%}",
-            f"{r['testMacroF1']:.2%}",
-            f"{r['operatingPoint']['acceptedWordPrecision']:.2%}",
-            f"{r['operatingPoint']['noneFalsePositiveRate']:.2%}",
-            f"{r['tfliteKB']:.1f} KB",
-            f"{r['trainSeconds']}s",
-        ]
-        for r in results
-    ]
     _print_table(
-        ["Backbone", "Params", "Test Acc", "Macro-F1", "Precision@0.8", "Bao gia `none`", "TFLite", "Time"],
-        lb_rows,
+        ["Backbone", "Params", "Test Acc", "Macro-F1", "Prec@0.8", "Bao gia `none`", "P50 ms", "TFLite"],
+        [
+            [
+                r["backbone"] + (" *CHON*" if r["backbone"] == best["backbone"] else ""),
+                f"{r['params']:,}",
+                f"{r['testAcc']:.2%}",
+                f"{r['testMacroF1']:.2%}",
+                f"{r['operatingPoint']['acceptedWordPrecision']:.2%}",
+                f"{r['operatingPoint']['noneFalsePositiveRate']:.2%}",
+                f"{r['latencyMs']['p50Ms']}ms",
+                f"{r['tfliteKB']:.1f} KB",
+            ]
+            for r in results
+        ],
     )
 
-    # Copy winning model artifacts to root of out_dir
-    import shutil
+    # Optional Signer-Independent GroupKFold CV on winning backbone
+    kfold_summary: Dict[str, Any] = {}
+    if args.k_folds >= 3:
+        print(f"\n>>> Running {args.k_folds}-Fold Signer-Independent CV for {best['backbone']} <<<")
+        folds = group_kfold_splits(signers, y, n_folds=args.k_folds, seed=args.seed)
+        fold_rows = []
+        for f_i, (ftr, fva, fte) in enumerate(folds, start=1):
+            X_f_tr, y_f_tr = _expand_train_with_augment(X[ftr], y[ftr], args.augment_factor, args.seed + f_i)
+            res_f = _train_single_backbone(
+                backbone=best["backbone"],
+                X_train=X_f_tr,
+                y_train=y_f_tr,
+                X_val=X[fva],
+                y_val=y[fva],
+                X_test=X[fte],
+                y_test=y[fte],
+                labels=labels,
+                active_idx=active_idx,
+                cfg=cfg,
+                run_dir=out_dir / "cv_folds" / f"fold_{f_i}",
+                epochs=args.epochs,
+                batch_size=args.batch_size,
+                seed=args.seed + f_i,
+                verbose=0,
+            )
+            fold_rows.append(
+                {
+                    "fold": f_i,
+                    "testSigners": sorted(set(signers[fte].tolist())),
+                    "testAcc": res_f["testAcc"],
+                    "testMacroF1": res_f["testMacroF1"],
+                    "noneFPR": res_f["operatingPoint"]["noneFalsePositiveRate"],
+                }
+            )
+            print(
+                f"  Fold {f_i}/{len(folds)} | Signers={fold_rows[-1]['testSigners']} | "
+                f"Acc={res_f['testAcc']:.2%} | F1={res_f['testMacroF1']:.2%}"
+            )
+        accs = [r["testAcc"] for r in fold_rows]
+        f1s = [r["testMacroF1"] for r in fold_rows]
+        kfold_summary = {
+            "kFolds": len(folds),
+            "meanTestAcc": round(float(np.mean(accs)), 4),
+            "stdTestAcc": round(float(np.std(accs)), 4),
+            "meanMacroF1": round(float(np.mean(f1s)), 4),
+            "stdMacroF1": round(float(np.std(f1s)), 4),
+            "folds": fold_rows,
+        }
+        print(
+            f"=== GroupKFold ({len(folds)} folds): Test Acc = {kfold_summary['meanTestAcc']:.2%} +/- {kfold_summary['stdTestAcc']:.2%} | "
+            f"Macro-F1 = {kfold_summary['meanMacroF1']:.2%} +/- {kfold_summary['stdMacroF1']:.2%} ==="
+        )
 
     best_tflite_out = out_dir / "model.tflite"
     best_keras_out = out_dir / "best_model.keras"
@@ -510,6 +671,7 @@ def main() -> None:
         ],
     )
 
+    test_brightness = brightness_keep[te_idx] if brightness_keep is not None else None
     lighting_stats = _compute_lighting_breakdown(y_test, best["testPred"], test_brightness)
     if lighting_stats:
         print("\n==================== 4. DO CHINH XAC THEO ANH SANG ====================")
@@ -533,7 +695,38 @@ def main() -> None:
             [[c["true"], c["predicted"], str(c["count"])] for c in confusions],
         )
 
-    # Save CSV, dashboard PNG, golden candidates & JSON summary
+    misclassified = _collect_misclassified_clips(
+        y_true=y_test,
+        y_pred=best["testPred"],
+        probs=best["testProbs"],
+        labels=labels,
+        test_signers=test_signers,
+        clip_ids=clip_ids_keep[te_idx] if clip_ids_keep is not None else None,
+        brightness=test_brightness,
+        hand_rates=hand_rates_keep[te_idx] if hand_rates_keep is not None else None,
+        durations=durations_keep[te_idx] if durations_keep is not None else None,
+    )
+    if misclassified:
+        print(f"\n==================== 7. CAC CLIP BI DOAN SAI ({len(misclassified)}) ====================")
+        _print_table(
+            ["Clip ID", "Dung", "Doan nham", "Prob", "Hand%", "Sang"],
+            [
+                [
+                    m["clipId"],
+                    m["trueWord"],
+                    m["predictedWord"],
+                    f"{m['predProb']:.1%}",
+                    f"{m['handRate']:.0%}" if m["handRate"] is not None else "-",
+                    str(m["brightness"]) if m["brightness"] is not None else "-",
+                ]
+                for m in misclassified[:20]
+            ],
+        )
+        with (out_dir / "misclassified_clips.csv").open("w", newline="", encoding="utf-8") as fp:
+            writer = csv.DictWriter(fp, fieldnames=list(misclassified[0].keys()))
+            writer.writeheader()
+            writer.writerows(misclassified)
+
     with (out_dir / "per_word_metrics.csv").open("w", newline="", encoding="utf-8") as fp:
         writer = csv.DictWriter(fp, fieldnames=list(per_word_rows[0].keys()))
         writer.writeheader()
@@ -545,6 +738,9 @@ def main() -> None:
         cm=best["confusionMatrix"],
         active_labels=active_labels,
         per_word_rows=per_word_rows,
+        y_true=y_test,
+        probs=best["testProbs"],
+        lighting_stats=lighting_stats,
         target_acc=target_acc,
         title=f"HandTalk VSL-HCM ({args.stage}) - Best: {best['backbone']} | Test Acc: {best['testAcc']:.2%}",
     )
@@ -566,11 +762,29 @@ def main() -> None:
         for r in results
     ]
 
+    try:
+        git_rev = subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], cwd=str(REPO_ROOT), text=True).strip()
+    except Exception:
+        git_rev = "unknown"
+
+    import tensorflow as tf
+
+    snapshot = {
+        "gitCommit": git_rev,
+        "python": platform.python_version(),
+        "tensorflow": tf.__version__,
+        "numpy": np.__version__,
+        "args": vars(args),
+        "selectedBackbone": best["backbone"],
+    }
+    (out_dir / "run_config_snapshot.json").write_text(json.dumps(snapshot, indent=2), encoding="utf-8")
+
     report = {
         "stage": args.stage,
         "dialect": cfg["dialect"],
         "selectedBackbone": best["backbone"],
         "leaderboard": leaderboard_summary,
+        "groupKFoldCV": kfold_summary,
         "trainSamples": int(len(X_train)),
         "valSamples": int(len(X_val)),
         "testSamples": int(len(X_test)),
@@ -579,18 +793,19 @@ def main() -> None:
         "temperature": float(best["temperature"]),
         "testAccuracy": best["testAcc"],
         "testMacroF1": best["testMacroF1"],
+        "tfliteLatencyMs": best["latencyMs"],
         "decoderOperatingPoint": best["operatingPoint"],
         "perWordTable": per_word_rows,
         "perWordValAcc": per_word_acc_map,
         "lightingBreakdown": lighting_stats,
         "perSignerBreakdown": signer_stats,
         "topConfusions": confusions,
+        "misclassifiedCount": len(misclassified),
         "activeWords": [w for w in stage_words if w != "none"],
         "tfliteBytes": int(best_tflite_out.stat().st_size),
     }
     (out_dir / "eval_metrics.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
-    print(f"\nDa luu bieu do tai: {out_dir / 'training_dashboard.png'}")
-    print(f"Da luu bang CSV tai: {out_dir / 'per_word_metrics.csv'}")
+    print(f"\nDa luu bieu do 6 o tai: {out_dir / 'training_dashboard.png'}")
 
 
 if __name__ == "__main__":

@@ -82,22 +82,16 @@ def _ensure_pose_array(pose: np.ndarray) -> np.ndarray:
 
 
 def compute_pose_reference(pose4: np.ndarray) -> tuple[np.ndarray, float, float]:
-    """Compute shoulder midpoint, shoulder width, and torso scale."""
+    """Compute shoulder midpoint, shoulder width, and front/back-invariant torso scale.
+
+    Uses shoulder width exclusively so close-up front camera views (where hips 23/24
+    are outside the bottom of the frame) produce identical scale to full-torso back-camera views.
+    """
     l_sh = pose4[POSE_LEFT_SHOULDER]
     r_sh = pose4[POSE_RIGHT_SHOULDER]
     shoulder_mid = (l_sh[:3] + r_sh[:3]) * 0.5
     shoulder_w = float(math.hypot(float(l_sh[0] - r_sh[0]), float(l_sh[1] - r_sh[1])))
-
-    torso_h = 0.0
-    l_hip = pose4[POSE_LEFT_HIP]
-    r_hip = pose4[POSE_RIGHT_HIP]
-    if float(l_hip[3]) >= 0.35 and float(r_hip[3]) >= 0.35:
-        hip_mid = (l_hip[:3] + r_hip[:3]) * 0.5
-        torso_h = float(
-            math.hypot(float(shoulder_mid[0] - hip_mid[0]), float(shoulder_mid[1] - hip_mid[1]))
-        )
-
-    torso_scale = max(shoulder_w, torso_h * 0.65, 0.08)
+    torso_scale = max(shoulder_w, 0.08)
     return shoulder_mid.astype(np.float32), shoulder_w, torso_scale
 
 
