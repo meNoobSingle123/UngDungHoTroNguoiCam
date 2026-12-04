@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
+  AppState,
   Easing,
   Pressable,
   ScrollView,
@@ -18,7 +19,14 @@ import { VI_STRINGS } from '../src/core/i18n/vi.ts';
 import { useSystemStore } from '../src/core/store/systemStatus.ts';
 import { AppText, useAppTheme } from '../src/core/theme/ThemeProvider.tsx';
 import { speakVietnamese } from '../src/core/tts/speechService.ts';
+import { CameraPermissionCard } from '../src/features/camera/CameraPermissionCard.tsx';
+import {
+  checkCameraPermission,
+  openSystemAppSettings,
+  requestCameraPermission,
+} from '../src/features/camera/cameraPermissions.ts';
 import { createAppEngine, createFallbackProductionEngine } from '../src/features/camera/createAppEngine.ts';
+import { LiveCameraPreview } from '../src/features/camera/LiveCameraPreview.tsx';
 import {
   WORD_DETAILS_MAP,
   type WordDetailInfo,
@@ -58,6 +66,7 @@ export default function WordDetailScreen(): React.ReactElement {
   const theme = useAppTheme();
   const highContrast = theme.isHighContrast;
   const speechRate = useSystemStore((s) => s.speechRate);
+  const permissionState = useSystemStore((s) => s.permissionState);
   const createCard = useCardsStore((s) => s.createCard);
 
   const params = useLocalSearchParams<{ wordId?: string }>();
@@ -88,6 +97,9 @@ export default function WordDetailScreen(): React.ReactElement {
   const [isSimulatingAnim, setIsSimulatingAnim] = useState(true);
   const [saveToast, setSaveToast] = useState(false);
   const [practicing, setPracticing] = useState(false);
+  const [practiceFacing, setPracticeFacing] = useState<'front' | 'back'>('front');
+  const [devPanelOpen, setDevPanelOpen] = useState(false);
+  const [requestingPerm, setRequestingPerm] = useState(false);
   const [matched, setMatched] = useState(false);
 
   // Hiệu ứng nhịp điệu cử chỉ trực quan
@@ -131,15 +143,38 @@ export default function WordDetailScreen(): React.ReactElement {
     triggerVisualPulse();
   }, [wordId, triggerVisualPulse]);
 
+  useEffect(() => {
+    if (!practicing) return;
+    void checkCameraPermission();
+    const appSub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        void checkCameraPermission();
+      }
+    });
+    return () => {
+      appSub.remove();
+    };
+  }, [practicing]);
+
+  const handleRequestPracticeCamera = useCallback(async () => {
+    if (requestingPerm) return;
+    setRequestingPerm(true);
+    try {
+      await requestCameraPermission();
+    } finally {
+      setRequestingPerm(false);
+    }
+  }, [requestingPerm]);
+
   const engine = useMemo(
     () =>
-      practicing
+      practicing && permissionState === 'granted'
         ? createAppEngine({
             useDevEngine: true,
             createProductionEngine: createFallbackProductionEngine,
           })
         : null,
-    [practicing]
+    [permissionState, practicing]
   );
 
   useEffect(() => {
@@ -732,13 +767,13 @@ export default function WordDetailScreen(): React.ReactElement {
         </Pressable>
 
         {/* Khung camera khi bật chế độ tập thử */}
-        {practicing && engine && (
+        {practicing ? (
           <View
             style={[
               styles.practiceContainer,
               {
-                backgroundColor: highContrast ? theme.colors.surface : '#FFFFFF',
-                borderColor: highContrast ? theme.colors.border : '#E2E8F0',
+                backgroundColor: theme.colors.surface,
+                borderColor: theme.colors.border,
               },
             ]}
           >
@@ -749,40 +784,82 @@ export default function WordDetailScreen(): React.ReactElement {
               </AppText>
             </View>
 
-            {matched ? (
-              <View
-                style={[
-                  styles.matchedBanner,
-                  {
-                    backgroundColor: highContrast ? theme.colors.bg : '#DCFCE7',
-                  },
-                ]}
-              >
-                <Ionicons
-                  name="checkmark-circle-outline"
-                  size={18}
-                  color={theme.colors.success}
-                />
-                <AppText variant="caption" weight="600" color={theme.colors.success}>
-                  {VI_STRINGS.dictionary.practiceMatched}
-                </AppText>
-              </View>
-            ) : null}
-
-            <View style={styles.cameraBox}>
-              <SignCameraScreen
-                engine={engine}
-                active={practicing}
-                facing="front"
-                renderDebugPanel={
-                  typeof __DEV__ !== 'undefined' && __DEV__ === true
-                    ? renderDevPanel
-                    : undefined
-                }
+            {permissionState !== 'granted' ? (
+              <CameraPermissionCard
+                testID="practice-permission-disclosure"
+                permissionState={permissionState}
+                requesting={requestingPerm}
+                onRequestPermission={() => {
+                  void handleRequestPracticeCamera();
+                }}
+                onOpenSettings={() => {
+                  void openSystemAppSettings();
+                }}
+                onRecheck={() => {
+                  void checkCameraPermission();
+                }}
               />
-            </View>
+            ) : engine ? (
+              <>
+                {matched ? (
+                  <View
+                    style={[
+                      styles.matchedBanner,
+                      {
+                        backgroundColor: highContrast ? theme.colors.bg : '#DCFCE7',
+                      },
+                    ]}
+                  >
+                    <Ionicons
+                      name="checkmark-circle-outline"
+                      size={18}
+                      color={theme.colors.success}
+                    />
+                    <AppText variant="caption" weight="600" color={theme.colors.success}>
+                      {VI_STRINGS.dictionary.practiceMatched}
+                    </AppText>
+                  </View>
+                ) : null}
+
+                <View style={styles.cameraBox}>
+                  <SignCameraScreen
+                    engine={engine}
+                    active={practicing}
+                    facing={practiceFacing}
+                    stageMinHeight={320}
+                    highContrast={highContrast}
+                    facingLabel={
+                      practiceFacing === 'front'
+                        ? VI_STRINGS.camera.frontCameraLabel
+                        : VI_STRINGS.camera.backCameraLabel
+                    }
+                    flipButtonLabel={VI_STRINGS.camera.flipCameraButton}
+                    flipIcon={
+                      <Ionicons
+                        name="camera-reverse-outline"
+                        size={20}
+                        color={highContrast ? theme.colors.primary : '#FFFFFF'}
+                      />
+                    }
+                    onToggleFacing={() =>
+                      setPracticeFacing((prev) => (prev === 'front' ? 'back' : 'front'))
+                    }
+                    onPressMockBadge={() => setDevPanelOpen((prev) => !prev)}
+                    modelPendingLabel={VI_STRINGS.camera.modelPendingBanner}
+                    renderCameraPreview={({ facing: previewFacing }) => (
+                      <LiveCameraPreview facing={previewFacing} active={practicing} />
+                    )}
+                    renderDebugPanel={
+                      typeof __DEV__ !== 'undefined' && __DEV__ === true && devPanelOpen
+                        ? renderDevPanel
+                        : undefined
+                    }
+                  />
+                </View>
+              </>
+            ) : null}
           </View>
-        )}
+        ) : null}
       </ScrollView>
     </SafeAreaView>
   );
@@ -809,10 +886,11 @@ const styles = StyleSheet.create({
   backBtn: {
     flexDirection: 'row',
     alignItems: 'center',
+    minHeight: 48,
     gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 20,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 24,
   },
   topBarTitle: {
     letterSpacing: -0.2,
@@ -850,9 +928,9 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   speakerBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
@@ -871,10 +949,11 @@ const styles = StyleSheet.create({
   bookmarkBtn: {
     flexDirection: 'row',
     alignItems: 'center',
+    minHeight: 48,
     gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 16,
     borderWidth: 1,
   },
   saveToastBox: {
@@ -960,9 +1039,11 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   speedBtn: {
+    minHeight: 48,
+    justifyContent: 'center',
     paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: 10,
+    paddingVertical: 10,
+    borderRadius: 12,
     borderWidth: 1,
     borderColor: '#E2E8F0',
     backgroundColor: '#F8FAFC',
@@ -970,10 +1051,11 @@ const styles = StyleSheet.create({
   replayBtn: {
     flexDirection: 'row',
     alignItems: 'center',
+    minHeight: 48,
     gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 12,
   },
   componentsSectionWrapper: {
     gap: 10,
@@ -1046,10 +1128,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     alignSelf: 'flex-start',
+    minHeight: 48,
     gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 12,
     borderWidth: 1,
   },
   notesCard: {
@@ -1063,7 +1146,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    minHeight: 50,
+    minHeight: 64,
     borderRadius: 16,
     paddingHorizontal: 16,
   },
@@ -1087,8 +1170,8 @@ const styles = StyleSheet.create({
     borderRadius: 12,
   },
   cameraBox: {
-    minHeight: 250,
-    borderRadius: 16,
+    minHeight: 360,
+    borderRadius: 18,
     overflow: 'hidden',
   },
 });

@@ -22,6 +22,7 @@ import {
   createSosMachine,
 } from '../../src/features/sos/sosMachine.ts';
 import {
+  AUTO_FINISH_HAND_DOWN_MS,
   CORRECTION_WINDOW_MS,
   HAND_MISSING_THRESHOLD_MS,
   REVIEW_DELAY_MS,
@@ -143,6 +144,35 @@ describe('U-08 Camera sentence flow & MockEngine-free production src', () => {
     flow.cancelReview();
     flow.tick(10000);
     assert.equal(spoken.length, 0);
+
+    // Speak Now (commitReviewNow) speaks immediately during 2s review window
+    flow.finishCapture('none', 10500);
+    const committedNow = flow.commitReviewNow(10600);
+    assert.equal(committedNow.phase, 'committed');
+    assert.deepEqual(spoken, ['Tôi muốn ăn.']);
+
+    // Hands-free auto-pause-to-speak: signing "Cảm ơn" and lowering hands auto-enters 2s review then speaks
+    const autoSpoken: string[] = [];
+    const autoFlow = createCameraSentenceFlow({
+      enabledWords: ['cam_on'],
+      onSpeak: (text) => autoSpoken.push(text),
+    });
+    autoFlow.startCapture(12000);
+    autoFlow.handleEvent({ type: 'hand', present: true, fps: 30 }, 12100);
+    autoFlow.handleEvent({ type: 'locked', word: 'cam_on', p: 0.96, tMs: 12400 }, 12400);
+    autoFlow.handleEvent({ type: 'hand', present: false, fps: 0 }, 12600);
+    const beforePause = autoFlow.tick(12600 + AUTO_FINISH_HAND_DOWN_MS - 1, {
+      autoFinishModifier: 'none',
+    });
+    assert.equal(beforePause.phase, 'capturing');
+    const autoReview = autoFlow.tick(12600 + AUTO_FINISH_HAND_DOWN_MS, {
+      autoFinishModifier: 'none',
+    });
+    assert.equal(autoReview.phase, 'reviewing');
+    assert.equal(autoReview.pendingSentence, 'Cảm ơn.');
+    const autoCommitted = autoFlow.tick(12600 + AUTO_FINISH_HAND_DOWN_MS + REVIEW_DELAY_MS);
+    assert.equal(autoCommitted.phase, 'committed');
+    assert.deepEqual(autoSpoken, ['Cảm ơn.']);
 
     // dropLastWord & removeWordAt
     flow.dropLastWord();

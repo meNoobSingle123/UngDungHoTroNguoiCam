@@ -50,6 +50,36 @@ export const VI_STRINGS = {
   },
   camera: {
     title: 'Nhận diện ký hiệu',
+    disclosureTitle: 'Cho phép dùng Camera để nhận diện ký hiệu',
+    disclosureBody:
+      'HandTalk dùng camera để nhìn cử chỉ tay và dịch sang chữ, giọng nói tiếng Việt ngay trên máy.',
+    disclosurePrivacy:
+      'Cam kết riêng tư: Hình ảnh chỉ xử lý tạm trong bộ nhớ RAM — không lưu video ra máy và không gửi lên mạng.',
+    disclosureAllowButton: 'Tiếp tục & Bật Camera',
+    disclosureRetryButton: 'Kiểm tra lại quyền',
+    disclosureSettingsButton: 'Mở Cài đặt hệ thống',
+    disclosureDeniedHint: 'Bạn đã từ chối quyền Camera. Bấm nút bên dưới để cấp lại quyền.',
+    disclosurePermanentHint:
+      'Quyền Camera đã bị tắt trong Cài đặt hệ thống. Hãy mở Cài đặt > Quyền > Camera để bật lại.',
+    flipCameraButton: 'Đổi camera',
+    frontCameraLabel: 'Camera trước',
+    backCameraLabel: 'Camera sau',
+    previewSentenceLabel: 'Câu dự kiến:',
+    previewSentenceUnmatched:
+      'Chưa khớp mẫu câu — thử ghép như: Tôi + Muốn + Ăn, Xin chào, Cảm ơn',
+    autoPauseLabel: 'Tự đọc khi hạ tay',
+    speakNowButton: 'Đọc ngay',
+    committedLabel: 'Đã phát tiếng & lưu hội thoại:',
+    showLargeButton: 'Chữ lớn (180°)',
+    replayCommittedButton: 'Đọc lại',
+    signNextButton: 'Ký hiệu tiếp',
+    backToChatButton: 'Về hội thoại',
+    modelPendingBanner:
+      'Camera trực tiếp đã bật · Bộ nhận diện AI offline đang chờ nạp mô hình',
+    videoRoadmapNote:
+      'Nhận diện qua camera trực tiếp; dịch từ video có sẵn sẽ mở sau khi tích hợp mô hình AI offline.',
+    cameraUnavailable:
+      'Không mở được camera trên thiết bị này. Bạn vẫn có thể kiểm tra luồng ghép câu.',
     startButton: 'Bắt đầu',
     stopButton: 'Kết thúc',
     correctButton: 'Đính chính',
@@ -63,7 +93,7 @@ export const VI_STRINGS = {
       question: 'Hỏi (?)',
       urgent: 'Khẩn cấp (!)',
     },
-    reviewingPrefix: 'Sắp đọc sau 2 giây:',
+    reviewingPrefix: 'Sắp đọc sau',
     unclearPrompt: 'Chưa rõ cử chỉ, xin làm lại',
     noHandPrompt: 'Không thấy tay, hãy đưa tay vào khung',
     experimentalLabel: 'thử nghiệm',
@@ -168,5 +198,15 @@ export const VI_STRINGS = {
     accountGuestDesc:
       'Dữ liệu lưu an toàn trên máy, hoạt động hoàn toàn không cần mạng.',
     accountOfflineBadge: 'Ngoại tuyến',
+    privacyTitle: 'Quyền riêng tư & Thiết bị',
+    cameraPermLabel: 'Quyền Camera (Nhận diện ký hiệu)',
+    micPermLabel: 'Quyền Micro (Chờ tính năng nghe offline)',
+    permGranted: 'Đã bật',
+    permDenied: 'Chưa bật',
+    permBlocked: 'Đã tắt trong Cài đặt',
+    permGrantBtn: 'Bật quyền',
+    permOpenSettingsBtn: 'Mở Cài đặt',
+    privacyRamGuarantee:
+      'Hình ảnh camera chỉ xử lý trong bộ nhớ RAM, không lưu video ra đĩa và không gửi lên mạng.',
   },
 } as const;

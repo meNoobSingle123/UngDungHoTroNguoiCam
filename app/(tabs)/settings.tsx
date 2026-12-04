@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  AppState,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -13,12 +14,18 @@ import { Ionicons } from '@expo/vector-icons';
 import { useCardsStore } from '../../src/core/db/cardsStorage.ts';
 import { hapticLight, hapticWarning } from '../../src/core/haptics/hapticFeedback.ts';
 import { VI_STRINGS } from '../../src/core/i18n/vi.ts';
-import { useSystemStore } from '../../src/core/store/systemStatus.ts';
+import { useSystemStore, type PermissionCheckState } from '../../src/core/store/systemStatus.ts';
 import { LoadingBanner } from '../../src/core/theme/LoadingState.tsx';
 import { AppText, useAppTheme } from '../../src/core/theme/ThemeProvider.tsx';
 import { TopBar } from '../../src/core/theme/TopBar.tsx';
 import type { FontScaleLevel } from '../../src/core/theme/tokens.ts';
 import { hasVietnameseVoice, speakVietnamese } from '../../src/core/tts/speechService.ts';
+import {
+  checkCameraAndMicPermissions,
+  openSystemAppSettings,
+  requestCameraPermission,
+  type PermissionPairStatus,
+} from '../../src/features/camera/cameraPermissions.ts';
 import { OnboardingModal } from '../../src/features/onboarding/OnboardingModal.tsx';
 import { SosButton } from '../../src/features/sos/SosButton.tsx';
 
@@ -52,6 +59,31 @@ export default function SettingsTab(): React.ReactElement {
   const [voiceStatus, setVoiceStatus] = useState<string>('');
   const [checkingVoice, setCheckingVoice] = useState(false);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
+  const permissionState = useSystemStore((s) => s.permissionState);
+  const [micPermissionState, setMicPermissionState] = useState<PermissionCheckState>('unknown');
+
+  const refreshDevicePermissions = useCallback(async () => {
+    const pair: PermissionPairStatus = await checkCameraAndMicPermissions();
+    setMicPermissionState(pair.microphone);
+  }, []);
+
+  useEffect(() => {
+    void refreshDevicePermissions();
+    const appSub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        void refreshDevicePermissions();
+      }
+    });
+    return () => {
+      appSub.remove();
+    };
+  }, [refreshDevicePermissions]);
+
+  const formatPermStatus = (st: PermissionCheckState): string => {
+    if (st === 'granted') return VI_STRINGS.settings.permGranted;
+    if (st === 'never_ask_again') return VI_STRINGS.settings.permBlocked;
+    return VI_STRINGS.settings.permDenied;
+  };
 
   const cardSurfaceStyle = {
     backgroundColor: highContrast ? theme.colors.surface : '#FFFFFF',
@@ -648,6 +680,101 @@ export default function SettingsTab(): React.ReactElement {
               </View>
             </View>
 
+            {/* Quyền riêng tư & Thiết bị */}
+            <View
+              testID="settings-privacy-box"
+              style={[
+                styles.privacySectionBox,
+                {
+                  borderTopColor: highContrast ? theme.colors.border : '#F1F5F9',
+                  backgroundColor: highContrast ? theme.colors.bg : '#F8FAFC',
+                  borderColor: highContrast ? theme.colors.border : '#E2E8F0',
+                },
+              ]}
+            >
+              <View style={styles.rowHeader}>
+                <Ionicons name="lock-closed-outline" size={16} color={theme.colors.primary} />
+                <AppText variant="subhead" weight="600" style={{ flex: 1 }}>
+                  {VI_STRINGS.settings.privacyTitle}
+                </AppText>
+              </View>
+
+              <View style={styles.permStatusRow}>
+                <View style={{ flex: 1, gap: 2 }}>
+                  <AppText variant="caption" weight="600" color={theme.colors.text}>
+                    {VI_STRINGS.settings.cameraPermLabel}
+                  </AppText>
+                  <AppText
+                    variant="caption"
+                    weight="600"
+                    color={
+                      permissionState === 'granted' ? theme.colors.success : theme.colors.warning
+                    }
+                  >
+                    {formatPermStatus(permissionState)}
+                  </AppText>
+                </View>
+
+                {permissionState !== 'granted' ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={
+                      permissionState === 'never_ask_again'
+                        ? VI_STRINGS.settings.permOpenSettingsBtn
+                        : VI_STRINGS.settings.permGrantBtn
+                    }
+                    testID="settings-camera-perm-btn"
+                    onPress={() => {
+                      hapticLight();
+                      if (permissionState === 'never_ask_again') {
+                        void openSystemAppSettings();
+                      } else {
+                        void requestCameraPermission().then(() => refreshDevicePermissions());
+                      }
+                    }}
+                    style={[
+                      styles.permActionBtn,
+                      {
+                        backgroundColor: theme.colors.primary,
+                      },
+                    ]}
+                  >
+                    <AppText variant="caption" weight="700" color={theme.colors.onPrimary}>
+                      {permissionState === 'never_ask_again'
+                        ? VI_STRINGS.settings.permOpenSettingsBtn
+                        : VI_STRINGS.settings.permGrantBtn}
+                    </AppText>
+                  </Pressable>
+                ) : null}
+              </View>
+
+              <View style={styles.permStatusRow}>
+                <View style={{ flex: 1, gap: 2 }}>
+                  <AppText variant="caption" weight="600" color={theme.colors.text}>
+                    {VI_STRINGS.settings.micPermLabel}
+                  </AppText>
+                  <AppText
+                    variant="caption"
+                    weight="500"
+                    color={
+                      micPermissionState === 'granted'
+                        ? theme.colors.success
+                        : theme.colors.textMuted
+                    }
+                  >
+                    {formatPermStatus(micPermissionState)}
+                  </AppText>
+                </View>
+              </View>
+
+              <AppText variant="caption" weight="500" color={theme.colors.textMuted}>
+                {VI_STRINGS.settings.privacyRamGuarantee}
+              </AppText>
+              <AppText variant="caption" weight="500" color={theme.colors.textMuted}>
+                {VI_STRINGS.camera.videoRoadmapNote}
+              </AppText>
+            </View>
+
             {/* Mở lại hướng dẫn ban đầu */}
             <Pressable
               accessibilityRole="button"
@@ -863,6 +990,26 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
     borderRadius: 8,
     borderWidth: 1,
+  },
+  privacySectionBox: {
+    borderWidth: 1,
+    borderRadius: 14,
+    padding: 12,
+    gap: 8,
+  },
+  permStatusRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  permActionBtn: {
+    minHeight: 48,
+    minWidth: 48,
+    paddingHorizontal: 12,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   tipText: {
     fontSize: 12,

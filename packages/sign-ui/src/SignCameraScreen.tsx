@@ -13,6 +13,24 @@ declare const __DEV__: boolean | undefined;
 export interface SignCameraScreenProps extends SignCameraViewProps {
   /** Optional dev-only debug panel renderer injected from dev entrypoint when __DEV__ === true. */
   renderDebugPanel?: (engine: RecognizerEngine) => React.ReactNode;
+  /** Optional live camera preview slot supplied by host app without violating contract deps. */
+  renderCameraPreview?: (opts: { active: boolean; facing: 'front' | 'back' }) => React.ReactNode;
+  /** Optional callback to switch between front and back camera. */
+  onToggleFacing?: () => void;
+  /** Optional icon node for flip camera button (keeps package dependency-free). */
+  flipIcon?: React.ReactNode;
+  /** Accessible label for flip camera button. */
+  flipButtonLabel?: string;
+  /** Friendly status label shown when idle (e.g. "Camera trước"). */
+  facingLabel?: string;
+  /** Honest banner shown when production bundle has no enabledWords loaded yet. */
+  modelPendingLabel?: string;
+  /** Optional callback when user taps the DEV-only MOCK badge to toggle simulator. */
+  onPressMockBadge?: () => void;
+  /** Minimum height of the camera stage so debug/transcript blocks never shrink viewfinder. */
+  stageMinHeight?: number;
+  /** High-contrast theme toggle for sunlight readability. */
+  highContrast?: boolean;
   /** Hide the internal transcript box when parent screen renders its own sentence composer. */
   hideTranscript?: boolean;
 }
@@ -26,6 +44,15 @@ export function SignCameraScreen({
   facing,
   style,
   renderDebugPanel,
+  renderCameraPreview,
+  onToggleFacing,
+  flipIcon,
+  flipButtonLabel = 'Đổi camera',
+  facingLabel,
+  modelPendingLabel,
+  onPressMockBadge,
+  stageMinHeight = 280,
+  highContrast = false,
   hideTranscript = false,
 }: SignCameraScreenProps): React.ReactElement {
   const isDev = typeof __DEV__ !== 'undefined' && __DEV__ === true;
@@ -33,6 +60,9 @@ export function SignCameraScreen({
   const [snapshot, setSnapshot] = useState<RecognizerSessionSnapshot>(() =>
     session.getSnapshot()
   );
+  const engineInfo = useMemo(() => engine.info(), [engine]);
+  const isModelPending =
+    engineInfo.engine === 'mediapipe-litert' && engineInfo.enabledWords.length === 0;
 
   useEffect(() => {
     setSnapshot(session.getSnapshot());
@@ -60,71 +90,227 @@ export function SignCameraScreen({
   }, [engine, active, facing]);
 
   /** User-friendly status label */
-  const statusLabel = snapshot.handPresent
-    ? `${snapshot.fps} FPS`
-    : 'Đưa tay vào khung hình';
+  const statusLabel =
+    snapshot.state === 'error'
+      ? 'Lỗi camera / nhận diện'
+      : !active
+        ? facingLabel ?? 'Sẵn sàng · Đưa tay vào khung'
+        : snapshot.handPresent
+          ? `Đang nhận · ${snapshot.fps} FPS`
+          : 'Chờ tay vào khung hình';
 
   /** State indicator dot color */
-  const stateDotColor = snapshot.state === 'error'
-    ? '#EF4444'
-    : snapshot.handPresent
-      ? '#22C55E'
-      : '#A1A1AA';
+  const stateDotColor =
+    snapshot.state === 'error'
+      ? '#EF4444'
+      : active && snapshot.handPresent
+        ? '#22C55E'
+        : active
+          ? '#F59E0B'
+          : '#94A3B8';
+
+  const stageBorderColor =
+    snapshot.state === 'error'
+      ? '#EF4444'
+      : highContrast
+        ? '#FFD600'
+        : active && snapshot.handPresent
+          ? '#22C55E'
+          : '#334155';
+
+  const guideBracketColor = highContrast
+    ? '#FFD600'
+    : active && snapshot.handPresent
+      ? '#4ADE80'
+      : 'rgba(255, 255, 255, 0.55)';
+
+  const confidencePercent = snapshot.candidate
+    ? Math.max(0, Math.min(100, Math.round(snapshot.candidate.p * 100)))
+    : 0;
 
   return (
-    <View style={[styles.container, style as ViewStyle]}>
-      <View style={styles.cameraStage}>
+    <View
+      style={[
+        styles.container,
+        hideTranscript && styles.containerEdgeToEdge,
+        { backgroundColor: highContrast ? '#000000' : '#0F172A' },
+        style as ViewStyle,
+      ]}
+    >
+      <View
+        style={[
+          styles.cameraStage,
+          {
+            minHeight: stageMinHeight,
+            borderColor: stageBorderColor,
+            backgroundColor: highContrast ? '#111111' : '#1E293B',
+          },
+        ]}
+      >
+        {renderCameraPreview ? (
+          <View style={StyleSheet.absoluteFill} pointerEvents="none">
+            {renderCameraPreview({ active, facing })}
+          </View>
+        ) : null}
+
+        {/* Signing-zone guide corners */}
+        <View style={styles.guideOverlay} pointerEvents="none">
+          <View style={[styles.corner, styles.cornerTL, { borderColor: guideBracketColor }]} />
+          <View style={[styles.corner, styles.cornerTR, { borderColor: guideBracketColor }]} />
+          <View style={[styles.corner, styles.cornerBL, { borderColor: guideBracketColor }]} />
+          <View style={[styles.corner, styles.cornerBR, { borderColor: guideBracketColor }]} />
+        </View>
+
         <View style={styles.topBar}>
-          <View style={styles.statusRow}>
+          <View
+            style={[
+              styles.statusPill,
+              highContrast && { backgroundColor: '#000000', borderColor: '#FFD600', borderWidth: 1 },
+            ]}
+          >
             <View style={[styles.stateDot, { backgroundColor: stateDotColor }]} />
-            <Text style={styles.statusText}>
+            <Text
+              style={[styles.statusText, highContrast && { color: '#FFD600' }]}
+              numberOfLines={1}
+            >
               {statusLabel}
             </Text>
           </View>
 
-          {snapshot.showMockBadge ? (
-            <View style={styles.mockBadge} testID="mock-badge">
-              <Text style={styles.mockBadgeText}>MOCK</Text>
+          <View style={styles.topRightActions}>
+            {snapshot.showMockBadge ? (
+              onPressMockBadge ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Mở hoặc ẩn bảng mô phỏng DEV"
+                  testID="mock-badge"
+                  onPress={onPressMockBadge}
+                  style={styles.mockBadgeAction}
+                >
+                  <Text style={styles.mockBadgeText}>DEV · Mô phỏng</Text>
+                </Pressable>
+              ) : (
+                <View style={styles.mockBadge} testID="mock-badge">
+                  <Text style={styles.mockBadgeText}>MOCK</Text>
+                </View>
+              )
+            ) : null}
+
+            {onToggleFacing ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={flipButtonLabel}
+                testID="flip-camera-btn"
+                onPress={onToggleFacing}
+                style={({ pressed }) => [
+                  styles.flipBtn,
+                  highContrast && {
+                    backgroundColor: '#000000',
+                    borderColor: '#FFD600',
+                  },
+                  pressed && { opacity: 0.78 },
+                ]}
+              >
+                {flipIcon ?? (
+                  <Text style={[styles.flipTextFallback, highContrast && { color: '#FFD600' }]}>
+                    {facing === 'front' ? 'Trước' : 'Sau'}
+                  </Text>
+                )}
+              </Pressable>
+            ) : null}
+          </View>
+        </View>
+
+        {/* Center guidance hint when no camera preview or idle */}
+        {!renderCameraPreview && !snapshot.candidate && !snapshot.statusNotice ? (
+          <View style={styles.centerGuidePill} pointerEvents="none">
+            <Text style={styles.centerGuideText}>
+              Đặt vai và hai tay gọn trong khung hình
+            </Text>
+          </View>
+        ) : (
+          <View />
+        )}
+
+        <View style={styles.bottomFeedbackStack}>
+          {snapshot.candidate ? (
+            <View
+              style={[
+                styles.candidateBanner,
+                highContrast && { backgroundColor: '#000000', borderColor: '#FFD600' },
+              ]}
+              testID="candidate-banner"
+            >
+              <View style={styles.candidateHeaderRow}>
+                <Text style={[styles.candidateText, highContrast && { color: '#FFD600' }]}>
+                  Gợi ý: {getWordDisplayText(snapshot.candidate.word)} ({confidencePercent}%)
+                  {snapshot.candidate.isExperimental ? ` · ${EXPERIMENTAL_WORD_LABEL}` : ''}
+                </Text>
+              </View>
+              <View style={styles.confidenceTrack}>
+                <View
+                  style={[
+                    styles.confidenceFill,
+                    {
+                      width: `${Math.max(8, confidencePercent)}%`,
+                      backgroundColor: highContrast ? '#FFD600' : '#60A5FA',
+                    },
+                  ]}
+                />
+              </View>
+            </View>
+          ) : null}
+
+          {snapshot.experimentalWord ? (
+            <View style={styles.experimentalBanner} testID="experimental-banner">
+              <Text style={styles.experimentalText}>
+                {getWordDisplayText(snapshot.experimentalWord.word)} (
+                {snapshot.experimentalWord.label})
+              </Text>
+            </View>
+          ) : null}
+
+          {snapshot.statusNotice ? (
+            <View style={styles.unclearBanner} testID="unclear-banner">
+              <View style={styles.unclearBadge}>
+                <Text style={styles.unclearBadgeText}>!</Text>
+              </View>
+              <Text style={styles.unclearText}>{snapshot.statusNotice}</Text>
+            </View>
+          ) : null}
+
+          {snapshot.errorMessage ? (
+            <View style={styles.errorBanner} testID="error-banner">
+              <Text style={styles.errorText}>{snapshot.errorMessage}</Text>
+            </View>
+          ) : null}
+
+          {isModelPending &&
+          modelPendingLabel &&
+          !snapshot.candidate &&
+          !snapshot.statusNotice &&
+          !snapshot.errorMessage ? (
+            <View style={styles.pendingBanner} testID="model-pending-banner">
+              <Text style={styles.pendingText}>{modelPendingLabel}</Text>
             </View>
           ) : null}
         </View>
-
-        {snapshot.candidate ? (
-          <View style={styles.candidateBanner} testID="candidate-banner">
-            <Text style={styles.candidateText}>
-              Gợi ý: {getWordDisplayText(snapshot.candidate.word)} (
-              {Math.round(snapshot.candidate.p * 100)}%)
-              {snapshot.candidate.isExperimental ? ` · ${EXPERIMENTAL_WORD_LABEL}` : ''}
-            </Text>
-          </View>
-        ) : null}
-
-        {snapshot.experimentalWord ? (
-          <View style={styles.experimentalBanner} testID="experimental-banner">
-            <Text style={styles.experimentalText}>
-              {getWordDisplayText(snapshot.experimentalWord.word)} ({snapshot.experimentalWord.label})
-            </Text>
-          </View>
-        ) : null}
-
-        {snapshot.statusNotice ? (
-          <View style={styles.unclearBanner} testID="unclear-banner">
-            <Text style={styles.unclearText}>{snapshot.statusNotice}</Text>
-          </View>
-        ) : null}
-
-        {snapshot.errorMessage ? (
-          <View style={styles.errorBanner} testID="error-banner">
-            <Text style={styles.errorText}>{snapshot.errorMessage}</Text>
-          </View>
-        ) : null}
       </View>
 
       {!hideTranscript ? (
-        <View style={styles.transcriptBox}>
+        <View
+          style={[
+            styles.transcriptBox,
+            highContrast && { backgroundColor: '#111111', borderColor: '#FFD600', borderWidth: 1 },
+          ]}
+        >
           <View style={styles.transcriptHeader}>
-            <Text style={styles.transcriptLabel}>Câu đã nhận:</Text>
+            <Text style={[styles.transcriptLabel, highContrast && { color: '#FFFFFF' }]}>
+              Câu đã nhận:
+            </Text>
             <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Xóa câu đã nhận"
               onPress={() => session.clearWords()}
               testID="clear-words-btn"
               style={styles.clearBtn}
@@ -132,7 +318,10 @@ export function SignCameraScreen({
               <Text style={styles.clearText}>Xóa</Text>
             </Pressable>
           </View>
-          <Text style={styles.transcriptWords} testID="locked-words-text">
+          <Text
+            style={[styles.transcriptWords, highContrast && { color: '#FFD600' }]}
+            testID="locked-words-text"
+          >
             {snapshot.recognizedWords.length > 0
               ? snapshot.recognizedWords.map((item) => getWordDisplayText(item.word)).join(' ')
               : 'Chưa nhận được từ nào'}
@@ -148,41 +337,104 @@ export function SignCameraScreen({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#0C0C0E',
-    padding: 14,
+    padding: 10,
     gap: 10,
+  },
+  containerEdgeToEdge: {
+    padding: 0,
+    gap: 8,
   },
   cameraStage: {
     flex: 1,
-    borderRadius: 14,
-    backgroundColor: '#1A1A1E',
-    padding: 14,
+    borderRadius: 18,
+    borderWidth: 2,
+    padding: 12,
+    overflow: 'hidden',
     justifyContent: 'space-between',
+  },
+  guideOverlay: {
+    position: 'absolute',
+    top: 58,
+    right: 26,
+    bottom: 42,
+    left: 26,
+  },
+  corner: {
+    position: 'absolute',
+    width: 22,
+    height: 22,
+  },
+  cornerTL: {
+    top: 0,
+    left: 0,
+    borderTopWidth: 3,
+    borderLeftWidth: 3,
+    borderTopLeftRadius: 8,
+  },
+  cornerTR: {
+    top: 0,
+    right: 0,
+    borderTopWidth: 3,
+    borderRightWidth: 3,
+    borderTopRightRadius: 8,
+  },
+  cornerBL: {
+    bottom: 0,
+    left: 0,
+    borderBottomWidth: 3,
+    borderLeftWidth: 3,
+    borderBottomLeftRadius: 8,
+  },
+  cornerBR: {
+    bottom: 0,
+    right: 0,
+    borderBottomWidth: 3,
+    borderRightWidth: 3,
+    borderBottomRightRadius: 8,
   },
   topBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 8,
   },
-  statusRow: {
+  statusPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 7,
+    backgroundColor: 'rgba(15, 23, 42, 0.8)',
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 999,
+    flexShrink: 1,
   },
   stateDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
+    width: 9,
+    height: 9,
+    borderRadius: 4.5,
   },
   statusText: {
-    color: '#D4D4D8',
+    color: '#F8FAFC',
     fontSize: 13,
-    fontWeight: '500',
+    fontWeight: '600',
+  },
+  topRightActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
   mockBadge: {
     backgroundColor: '#F59E0B',
     paddingHorizontal: 10,
-    paddingVertical: 4,
+    paddingVertical: 5,
+    borderRadius: 999,
+  },
+  mockBadgeAction: {
+    minHeight: 40,
+    justifyContent: 'center',
+    backgroundColor: '#F59E0B',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
     borderRadius: 999,
   },
   mockBadgeText: {
@@ -190,55 +442,134 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '800',
   },
-  candidateBanner: {
-    backgroundColor: 'rgba(37, 99, 235, 0.25)',
-    borderColor: '#3B82F6',
+  flipBtn: {
+    minWidth: 48,
+    minHeight: 48,
+    borderRadius: 24,
+    backgroundColor: 'rgba(15, 23, 42, 0.8)',
     borderWidth: 1,
-    borderRadius: 10,
-    padding: 10,
+    borderColor: 'rgba(255, 255, 255, 0.25)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 10,
   },
-  candidateText: {
-    color: '#BFDBFE',
-    fontSize: 15,
+  flipTextFallback: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  centerGuidePill: {
+    alignSelf: 'center',
+    backgroundColor: 'rgba(15, 23, 42, 0.72)',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 999,
+  },
+  centerGuideText: {
+    color: '#E2E8F0',
+    fontSize: 13,
     fontWeight: '600',
   },
+  bottomFeedbackStack: {
+    gap: 6,
+  },
+  candidateBanner: {
+    backgroundColor: 'rgba(15, 23, 42, 0.85)',
+    borderColor: '#60A5FA',
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 10,
+    gap: 6,
+  },
+  candidateHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  candidateText: {
+    color: '#EFF6FF',
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  confidenceTrack: {
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: 'rgba(148, 163, 184, 0.35)',
+    overflow: 'hidden',
+  },
+  confidenceFill: {
+    height: '100%',
+    borderRadius: 3,
+  },
   experimentalBanner: {
-    backgroundColor: 'rgba(217, 119, 6, 0.25)',
+    backgroundColor: 'rgba(120, 53, 15, 0.88)',
     borderColor: '#F59E0B',
     borderWidth: 1,
-    borderRadius: 10,
+    borderRadius: 12,
     padding: 10,
   },
   experimentalText: {
     color: '#FDE68A',
-    fontSize: 15,
-    fontWeight: '600',
+    fontSize: 14,
+    fontWeight: '700',
   },
   unclearBanner: {
-    backgroundColor: 'rgba(220, 38, 38, 0.2)',
-    borderColor: '#EF4444',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: 'rgba(127, 29, 29, 0.9)',
+    borderColor: '#F87171',
     borderWidth: 1,
-    borderRadius: 10,
+    borderRadius: 12,
     padding: 10,
   },
+  unclearBadge: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: '#EF4444',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  unclearBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '800',
+  },
   unclearText: {
-    color: '#FCA5A5',
-    fontSize: 15,
+    flex: 1,
+    color: '#FECACA',
+    fontSize: 14,
     fontWeight: '700',
   },
   errorBanner: {
     backgroundColor: '#7F1D1D',
-    borderRadius: 10,
+    borderRadius: 12,
     padding: 10,
   },
   errorText: {
     color: '#FEE2E2',
     fontSize: 13,
+    fontWeight: '600',
+  },
+  pendingBanner: {
+    backgroundColor: 'rgba(15, 23, 42, 0.82)',
+    borderColor: 'rgba(255, 255, 255, 0.25)',
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  pendingText: {
+    color: '#E2E8F0',
+    fontSize: 13,
+    fontWeight: '600',
+    textAlign: 'center',
   },
   transcriptBox: {
-    backgroundColor: '#1A1A1E',
-    borderRadius: 12,
-    padding: 14,
+    backgroundColor: '#1E293B',
+    borderRadius: 14,
+    padding: 12,
     gap: 6,
   },
   transcriptHeader: {
@@ -247,21 +578,23 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   transcriptLabel: {
-    color: '#A1A1AA',
-    fontSize: 12,
+    color: '#CBD5E1',
+    fontSize: 13,
     fontWeight: '600',
-    letterSpacing: 0.3,
   },
   clearBtn: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 6,
-    backgroundColor: 'rgba(96, 165, 250, 0.1)',
+    minHeight: 48,
+    minWidth: 48,
+    paddingHorizontal: 12,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderRadius: 10,
+    backgroundColor: 'rgba(96, 165, 250, 0.16)',
   },
   clearText: {
-    color: '#60A5FA',
-    fontSize: 12,
-    fontWeight: '600',
+    color: '#93C5FD',
+    fontSize: 13,
+    fontWeight: '700',
   },
   transcriptWords: {
     color: '#FAFAFA',
@@ -270,4 +603,3 @@ const styles = StyleSheet.create({
     lineHeight: 28,
   },
 });
-

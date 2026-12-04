@@ -29,6 +29,19 @@ jest.mock('expo-keep-awake', () => ({
   useKeepAwake: jest.fn(),
 }));
 
+jest.mock('expo-camera', () => {
+  const React = require('react');
+  const { View } = require('react-native');
+  return {
+    CameraView: (props: any) => React.createElement(View, { testID: props.testID || 'live-camera-view' }),
+    Camera: {
+      getCameraPermissionsAsync: jest.fn(async () => ({ granted: false, canAskAgain: true })),
+      requestCameraPermissionsAsync: jest.fn(async () => ({ granted: true, canAskAgain: true })),
+      getMicrophonePermissionsAsync: jest.fn(async () => ({ granted: false, canAskAgain: true })),
+    },
+  };
+});
+
 jest.mock('expo-speech', () => ({
   speak: jest.fn(),
   stop: jest.fn(),
@@ -167,6 +180,67 @@ describe('UI Screens & MockEngine integration (Jest / RNTL)', () => {
     // Close button triggers onClose callback
     await fireEvent.press(screen.getByLabelText(VI_STRINGS.camera.closeButton));
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  test('CameraModal shows Prominent Disclosure before permission, then mounts live camera, flip button, sentence preview, Speak Now & Large Text', async () => {
+    const onClose = jest.fn();
+    const speech = require('expo-speech');
+    speech.speak.mockClear();
+
+    const { unmount } = await render(
+      <ThemeProvider>
+        <CameraModal visible onClose={onClose} />
+      </ThemeProvider>
+    );
+
+    // 1. Before Camera permission -> shows Google Play Prominent Disclosure
+    expect(screen.getByTestId('camera-permission-disclosure')).toBeTruthy();
+    expect(screen.queryByTestId('live-camera-view')).toBeNull();
+
+    // Grant permission via Prominent Disclosure button
+    await fireEvent.press(screen.getByTestId('camera-permission-allow-btn'));
+    expect(useSystemStore.getState().permissionState).toBe('granted');
+    expect(screen.getByTestId('live-camera-view')).toBeTruthy();
+    expect(screen.getByTestId('flip-camera-btn')).toBeTruthy();
+
+    // MockDebugPanel is collapsed by default for clean user UX; tapping DEV badge reveals it
+    expect(screen.queryByTestId('mock-debug-panel')).toBeNull();
+    await fireEvent.press(screen.getByTestId('mock-badge'));
+    expect(screen.getByTestId('mock-debug-panel')).toBeTruthy();
+
+    // Toggle front/back camera
+    expect(screen.getByText(VI_STRINGS.camera.frontCameraLabel)).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('flip-camera-btn'));
+    expect(screen.getByText(VI_STRINGS.camera.backCameraLabel)).toBeTruthy();
+
+    // Start capture and lock "cam_on" via MockDebugPanel -> live sentence preview appears
+    await fireEvent.press(screen.getByTestId('camera-toggle-capture-btn'));
+    await fireEvent.press(screen.getByTestId('mock-word-cam_on'));
+    await fireEvent.press(screen.getByTestId('mock-emit-locked'));
+    expect(screen.getByTestId('camera-sentence-preview')).toBeTruthy();
+    expect(screen.getByText(`${VI_STRINGS.camera.previewSentenceLabel} Cảm ơn.`)).toBeTruthy();
+
+    // Finish capture -> 2s review box -> tap Speak Now ("Đọc ngay") -> committed + post-recognition actions
+    await fireEvent.press(screen.getByTestId('camera-toggle-capture-btn'));
+    await fireEvent.press(screen.getByTestId('camera-speak-now-btn'));
+    expect(speech.speak).toHaveBeenCalledWith(
+      'Cảm ơn.',
+      expect.objectContaining({ language: 'vi-VN' })
+    );
+    expect(screen.getByTestId('camera-committed-box')).toBeTruthy();
+    expect(screen.getByTestId('camera-sign-next-btn')).toBeTruthy();
+    expect(screen.getByTestId('camera-back-to-chat-btn')).toBeTruthy();
+
+    await fireEvent.press(screen.getByTestId('camera-show-large-btn'));
+    expect(screen.getByTestId('large-text-presenter-modal')).toBeTruthy();
+    expect(screen.getByTestId('presenter-text')).toHaveTextContent('Cảm ơn.');
+    await fireEvent.press(screen.getByTestId('presenter-close-btn'));
+
+    // Tapping "Ký hiệu tiếp" starts fresh capture cleanly
+    await fireEvent.press(screen.getByTestId('camera-sign-next-btn'));
+    expect(screen.queryByTestId('camera-committed-box')).toBeNull();
+
+    await unmount();
   });
 
   test('ConversationHistoryCard and QuickRepliesBar handle user interaction', async () => {
@@ -409,6 +483,7 @@ describe('UI Screens & MockEngine integration (Jest / RNTL)', () => {
     expect(screen.getByText('2. GIỌNG ĐỌC TIẾNG VIỆT (OFFLINE)')).toBeTruthy();
     expect(screen.getByText('3. KHẨN CẤP (SOS)')).toBeTruthy();
     expect(screen.getByText('4. DỮ LIỆU & HƯỚNG DẪN')).toBeTruthy();
+    expect(screen.getByTestId('settings-privacy-box')).toBeTruthy();
     expect(screen.getByText('Đang lưu 1 câu hội thoại trên máy')).toBeTruthy();
 
     await fireEvent.press(screen.getByTestId('settings-clear-history-btn'));

@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  AppState,
   Linking,
   Modal,
   PermissionsAndroid,
@@ -14,6 +15,7 @@ import { VI_STRINGS } from '../../core/i18n/vi.ts';
 import { useSystemStore, type PermissionCheckState } from '../../core/store/systemStatus.ts';
 import { AppText, useAppTheme } from '../../core/theme/ThemeProvider.tsx';
 import { hasVietnameseVoice } from '../../core/tts/speechService.ts';
+import { checkCameraPermission } from '../camera/cameraPermissions.ts';
 
 export interface OnboardingModalProps {
   visible: boolean;
@@ -33,6 +35,19 @@ export function OnboardingModal({
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [voiceReady, setVoiceReady] = useState<boolean | null>(null);
   const [checkingVoice, setCheckingVoice] = useState(false);
+
+  useEffect(() => {
+    if (!visible) return;
+    void checkCameraPermission();
+    const appSub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        void checkCameraPermission();
+      }
+    });
+    return () => {
+      appSub.remove();
+    };
+  }, [visible]);
 
   const handleRequestPermissions = async () => {
     if (Platform.OS !== 'android') {

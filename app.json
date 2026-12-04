@@ -9,6 +9,10 @@
     "userInterfaceStyle": "light",
     "android": {
       "package": "com.nguoicam.app",
+      "permissions": [
+        "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO"
+      ],
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
@@ -27,7 +31,16 @@
           "imageWidth": 76
         }
       ],
-      "expo-sqlite"
+      "expo-sqlite",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "HandTalk dùng Camera để nhận diện ký hiệu tay trực tiếp trên máy (không lưu video).",
+          "microphonePermission": "HandTalk dùng Micro khi sử dụng tính năng nghe câu người đối diện.",
+          "recordAudioAndroid": true,
+          "barcodeScannerEnabled": false
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true

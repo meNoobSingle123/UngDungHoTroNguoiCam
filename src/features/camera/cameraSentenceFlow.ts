@@ -5,6 +5,8 @@ import { VI_STRINGS } from '../../core/i18n/vi.ts';
 export const REVIEW_DELAY_MS = 2000;
 export const CORRECTION_WINDOW_MS = 30000;
 export const HAND_MISSING_THRESHOLD_MS = 3000;
+export const AUTO_FINISH_HAND_DOWN_MS = 1500;
+export const AUTO_FINISH_IDLE_MS = 2200;
 
 export type CameraFlowPhase =
   | 'idle'
@@ -26,6 +28,7 @@ export interface CameraSentenceSnapshot {
   pendingSentence: string | null;
   committedSentence: string | null;
   lastCommittedAtMs: number | null;
+  lastLockedAtMs: number | null;
   reviewDeadlineMs: number | null;
   notice: string | null;
   handPresent: boolean;
@@ -38,6 +41,10 @@ export interface CameraSentenceFlowCallbacks {
   onRecordHistory?: (entry: { text: string; words: WordId[]; tMs: number }) => void;
 }
 
+export interface TickOptions {
+  autoFinishModifier?: SentenceModifier;
+}
+
 export interface CameraSentenceFlow {
   getSnapshot(): CameraSentenceSnapshot;
   startCapture(nowMs: number): CameraSentenceSnapshot;
@@ -45,8 +52,9 @@ export interface CameraSentenceFlow {
   removeWordAt(index: number): CameraSentenceSnapshot;
   dropLastWord(): CameraSentenceSnapshot;
   finishCapture(modifier: SentenceModifier, nowMs: number): CameraSentenceSnapshot;
+  commitReviewNow(nowMs: number): CameraSentenceSnapshot;
   cancelReview(): CameraSentenceSnapshot;
-  tick(nowMs: number): CameraSentenceSnapshot;
+  tick(nowMs: number, options?: TickOptions): CameraSentenceSnapshot;
   correctLastSentence(nowMs: number): boolean;
   canCorrectAt(nowMs: number): boolean;
 }
@@ -63,6 +71,7 @@ export function createCameraSentenceFlow(
     pendingSentence: null,
     committedSentence: null,
     lastCommittedAtMs: null,
+    lastLockedAtMs: null,
     reviewDeadlineMs: null,
     notice: null,
     handPresent: false,
@@ -101,6 +110,7 @@ export function createCameraSentenceFlow(
         pendingSentence: null,
         committedSentence: null,
         lastCommittedAtMs: snapshot.lastCommittedAtMs,
+        lastLockedAtMs: null,
         reviewDeadlineMs: null,
         notice: null,
         handPresent: snapshot.handPresent,
@@ -124,6 +134,7 @@ export function createCameraSentenceFlow(
           const missingSince = snapshot.handMissingSinceMs ?? nowMs;
           const missingExceeded =
             snapshot.phase === 'capturing' &&
+            snapshot.composingWords.length === 0 &&
             nowMs - missingSince >= HAND_MISSING_THRESHOLD_MS;
           snapshot = {
             ...snapshot,
@@ -164,6 +175,7 @@ export function createCameraSentenceFlow(
           ...snapshot,
           experimentalWord: null,
           notice: null,
+          lastLockedAtMs: nowMs,
           composingWords: [
             ...snapshot.composingWords,
             { word: event.word, p: event.p, tMs: event.tMs },
@@ -222,6 +234,14 @@ export function createCameraSentenceFlow(
       return snapshot;
     },
 
+    commitReviewNow(nowMs: number) {
+      if (snapshot.phase !== 'reviewing' || !snapshot.pendingSentence) {
+        return snapshot;
+      }
+      commitPending(nowMs);
+      return snapshot;
+    },
+
     cancelReview() {
       if (snapshot.phase !== 'reviewing') {
         return snapshot;
@@ -231,14 +251,48 @@ export function createCameraSentenceFlow(
         phase: 'capturing',
         pendingSentence: null,
         reviewDeadlineMs: null,
+        lastLockedAtMs: null,
+        handMissingSinceMs: null,
       };
       return snapshot;
     },
 
-    tick(nowMs: number) {
+    tick(nowMs: number, options?: TickOptions) {
+      if (
+        snapshot.phase === 'capturing' &&
+        options?.autoFinishModifier !== undefined &&
+        snapshot.composingWords.length > 0
+      ) {
+        const built = buildSentence(
+          snapshot.composingWords.map((item) => item.word),
+          options.autoFinishModifier
+        );
+        if (built) {
+          const handLoweredPause =
+            !snapshot.handPresent &&
+            snapshot.handMissingSinceMs !== null &&
+            nowMs - snapshot.handMissingSinceMs >= AUTO_FINISH_HAND_DOWN_MS;
+          const idlePauseAfterLock =
+            snapshot.lastLockedAtMs !== null &&
+            nowMs - snapshot.lastLockedAtMs >= AUTO_FINISH_IDLE_MS;
+
+          if (handLoweredPause || idlePauseAfterLock) {
+            snapshot = {
+              ...snapshot,
+              phase: 'reviewing',
+              pendingSentence: built.text,
+              reviewDeadlineMs: nowMs + REVIEW_DELAY_MS,
+              notice: null,
+            };
+            return snapshot;
+          }
+        }
+      }
+
       if (
         snapshot.phase === 'capturing' &&
         !snapshot.handPresent &&
+        snapshot.composingWords.length === 0 &&
         snapshot.handMissingSinceMs !== null &&
         nowMs - snapshot.handMissingSinceMs >= HAND_MISSING_THRESHOLD_MS &&
         snapshot.notice !== VI_STRINGS.camera.noHandPrompt
@@ -279,10 +333,10 @@ export function createCameraSentenceFlow(
         composingWords: [],
         committedSentence: null,
         lastCommittedAtMs: null,
+        lastLockedAtMs: null,
         notice: VI_STRINGS.camera.correctionSpeech,
       };
       return true;
     },
   };
 }
-

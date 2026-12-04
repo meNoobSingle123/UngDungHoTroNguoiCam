@@ -4,6 +4,29 @@ import type { WordId } from '@sign/recognizer-contract';
 import type { MockEngine } from './MockEngine';
 import { createMockDebugController } from './debugController';
 
+const WORD_VI_LABELS: Record<WordId, string> = {
+  xin_chao: 'Xin chào',
+  cam_on: 'Cảm ơn',
+  xin_loi: 'Xin lỗi',
+  toi: 'Tôi',
+  ban: 'Bạn',
+  co: 'Có',
+  khong: 'Không',
+  muon: 'Muốn',
+  an: 'Ăn',
+  uong: 'Uống',
+  nuoc: 'Nước',
+  mua: 'Mua',
+  bao_nhieu: 'Bao nhiêu',
+  tien: 'Tiền',
+  dau: 'Đau',
+  bac_si: 'Bác sĩ',
+  giup_do: 'Giúp đỡ',
+  di: 'Đi',
+  nha: 'Nhà',
+  doi: 'Đợi',
+};
+
 export interface MockDebugPanelProps {
   engine: MockEngine;
 }
@@ -23,7 +46,7 @@ export function MockDebugPanel({ engine }: MockDebugPanelProps): React.ReactElem
 
   return (
     <View style={styles.container} testID="mock-debug-panel">
-      <Text style={styles.title}>Bảng điều khiển gỡ lỗi (MOCK)</Text>
+      <Text style={styles.title}>Mô phỏng nhận diện (chỉ bản DEV)</Text>
 
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.wordRow}>
         {controller.availableWords.map((word) => {
@@ -36,7 +59,7 @@ export function MockDebugPanel({ engine }: MockDebugPanelProps): React.ReactElem
               style={[styles.wordChip, active && styles.wordChipActive]}
             >
               <Text style={[styles.wordChipText, active && styles.wordChipTextActive]}>
-                {word}
+                {WORD_VI_LABELS[word] ?? word}
               </Text>
             </Pressable>
           );
@@ -49,7 +72,7 @@ export function MockDebugPanel({ engine }: MockDebugPanelProps): React.ReactElem
           onPress={() => controller.triggerCandidate()}
           style={[styles.actionBtn, styles.candidateBtn]}
         >
-          <Text style={styles.actionText}>candidate</Text>
+          <Text style={styles.actionText}>Gợi ý</Text>
         </Pressable>
 
         <Pressable
@@ -57,7 +80,7 @@ export function MockDebugPanel({ engine }: MockDebugPanelProps): React.ReactElem
           onPress={() => controller.triggerLocked()}
           style={[styles.actionBtn, styles.lockedBtn]}
         >
-          <Text style={styles.actionText}>locked</Text>
+          <Text style={styles.actionText}>Khóa từ</Text>
         </Pressable>
 
         <Pressable
@@ -65,7 +88,7 @@ export function MockDebugPanel({ engine }: MockDebugPanelProps): React.ReactElem
           onPress={() => controller.triggerUnclear()}
           style={[styles.actionBtn, styles.unclearBtn]}
         >
-          <Text style={styles.actionText}>unclear</Text>
+          <Text style={styles.actionText}>Chưa rõ</Text>
         </Pressable>
 
         <Pressable
@@ -73,7 +96,7 @@ export function MockDebugPanel({ engine }: MockDebugPanelProps): React.ReactElem
           onPress={() => setHandPresent(controller.toggleHand())}
           style={[styles.actionBtn, styles.handBtn]}
         >
-          <Text style={styles.actionText}>hand: {handPresent ? 'ON' : 'OFF'}</Text>
+          <Text style={styles.actionText}>Tay: {handPresent ? 'Có' : 'Không'}</Text>
         </Pressable>
       </View>
     </View>
@@ -82,9 +105,9 @@ export function MockDebugPanel({ engine }: MockDebugPanelProps): React.ReactElem
 
 const styles = StyleSheet.create({
   container: {
-    backgroundColor: 'rgba(18, 18, 24, 0.92)',
+    backgroundColor: 'rgba(18, 18, 24, 0.94)',
     borderRadius: 12,
-    padding: 12,
+    padding: 10,
     gap: 8,
     borderWidth: 1,
     borderColor: '#F59E0B',
@@ -143,4 +166,3 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
 });
-
