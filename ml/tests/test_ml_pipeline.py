@@ -1,0 +1,235 @@
+"""Unit tests for the HandTalk VSL-HCM ML preprocessing and dataset pipeline."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+
+import numpy as np
+
+from ml.src.bundle import build_bundle_meta, export_recognizer_bundle
+from ml.src.dataset import augment_sequence_262, mirror_sequence_262, signer_independent_split
+from ml.src.features import FEATURE_DIM, WINDOW_STEPS, build_sequence_30x262
+from ml.src.model import compute_masked_active_logits, fit_temperature_scaling, softmax_logits
+from ml.src.primary_signer import DetectedHand, PrimarySignerTracker
+
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+def _make_pose(
+    center_x: float = 0.50,
+    center_y: float = 0.45,
+    shoulder_w: float = 0.24,
+    wrist_l: tuple[float, float] = (0.62, 0.55),
+    wrist_r: tuple[float, float] = (0.38, 0.55),
+    vis: float = 0.95,
+) -> np.ndarray:
+    pose = np.zeros((33, 4), dtype=np.float32)
+    pose[:, 3] = vis
+    pose[0, :3] = [center_x, center_y - shoulder_w * 0.58, 0.0]
+    pose[9, :3] = [center_x + shoulder_w * 0.08, center_y - shoulder_w * 0.42, 0.0]
+    pose[10, :3] = [center_x - shoulder_w * 0.08, center_y - shoulder_w * 0.42, 0.0]
+    pose[11, :3] = [center_x + shoulder_w * 0.5, center_y, 0.0]
+    pose[12, :3] = [center_x - shoulder_w * 0.5, center_y, 0.0]
+    pose[13, :3] = [center_x + shoulder_w * 0.6, center_y + shoulder_w * 0.50, 0.0]
+    pose[14, :3] = [center_x - shoulder_w * 0.6, center_y + shoulder_w * 0.50, 0.0]
+    pose[15, :3] = [wrist_l[0], wrist_l[1], 0.0]
+    pose[16, :3] = [wrist_r[0], wrist_r[1], 0.0]
+    pose[23, :3] = [center_x + shoulder_w * 0.4, center_y + shoulder_w * 1.45, 0.0]
+    pose[24, :3] = [center_x - shoulder_w * 0.4, center_y + shoulder_w * 1.45, 0.0]
+    return pose
+
+
+def _make_hand(wrist_xy: tuple[float, float], spread: float = 0.05, z_step: float = 0.01) -> np.ndarray:
+    pts = np.zeros((21, 3), dtype=np.float32)
+    pts[0] = [wrist_xy[0], wrist_xy[1], 0.0]
+    for idx in range(1, 21):
+        pts[idx] = [
+            wrist_xy[0] + ((idx % 5) - 2) * spread * 0.25,
+            wrist_xy[1] - (idx // 5 + 1) * spread * 0.25,
+            -z_step * (idx % 3),
+        ]
+    return pts
+
+
+class MlPipelineTests(unittest.TestCase):
+    def test_config_matches_spec_word_ids(self) -> None:
+        words_spec = json.loads((REPO_ROOT / "docs/spec/words.json").read_text(encoding="utf-8"))
+        labels_spec = json.loads(
+            (REPO_ROOT / "docs/spec/recognizer-bundle/labels.json").read_text(encoding="utf-8")
+        )
+        cfg = json.loads((REPO_ROOT / "ml/config/vsl_hcm_v1.json").read_text(encoding="utf-8"))
+
+        self.assertEqual(cfg["dialect"], "HCM")
+        self.assertEqual(cfg["steps"], WINDOW_STEPS)
+        self.assertEqual(cfg["features"], FEATURE_DIM)
+        self.assertEqual(cfg["labels"], ["none", *[w["id"] for w in words_spec]])
+        self.assertEqual(cfg["labels"], labels_spec)
+
+    def test_primary_signer_locks_center_and_rejects_bystander_hands(self) -> None:
+        tracker = PrimarySignerTracker()
+        primary_pose = _make_pose(center_x=0.50, center_y=0.45, shoulder_w=0.26, wrist_l=(0.64, 0.56), wrist_r=(0.36, 0.56))
+        bystander_pose = _make_pose(center_x=0.14, center_y=0.48, shoulder_w=0.18, wrist_l=(0.18, 0.55), wrist_r=(0.08, 0.55))
+
+        hands = [
+            DetectedHand(landmarks=_make_hand((0.18, 0.55)), handedness="left", score=0.99),
+            DetectedHand(landmarks=_make_hand((0.08, 0.55)), handedness="right", score=0.98),
+            DetectedHand(landmarks=_make_hand((0.63, 0.55)), handedness="left", score=0.90),
+            DetectedHand(landmarks=_make_hand((0.37, 0.55)), handedness="right", score=0.89),
+        ]
+
+        sel = tracker.process_frame([bystander_pose, primary_pose], hands)
+        self.assertTrue(sel.has_primary_pose)
+        self.assertTrue(sel.has_left_hand)
+        self.assertTrue(sel.has_right_hand)
+        # Must pick primary wrists (~0.63 and ~0.37), NOT bystander wrists (0.18 and 0.08)
+        self.assertAlmostEqual(float(sel.left_hand[0, 0]), 0.63, places=3)
+        self.assertAlmostEqual(float(sel.right_hand[0, 0]), 0.37, places=3)
+
+        # Even if bystander walks closer at edge with only bystander hands present,
+        # tracker drops foreign hands instead of attaching them to the central signer.
+        sel_edge_only = tracker.process_frame(
+            [bystander_pose, primary_pose],
+            [DetectedHand(landmarks=_make_hand((0.18, 0.55)), handedness="left", score=0.99)],
+        )
+        self.assertTrue(sel_edge_only.has_primary_pose)
+        self.assertFalse(sel_edge_only.has_left_hand)
+        self.assertFalse(sel_edge_only.has_right_hand)
+
+    def test_262_features_invariant_to_shift_and_scale(self) -> None:
+        t1 = PrimarySignerTracker()
+        t2 = PrimarySignerTracker()
+
+        sels_a = []
+        sels_b = []
+        for step in range(20):
+            dx = step * 0.002
+            dy = -step * 0.003
+            p_a = _make_pose(center_x=0.48, center_y=0.45, shoulder_w=0.20, wrist_l=(0.58 + dx, 0.52 + dy), wrist_r=(0.38, 0.52))
+            h_a = [
+                DetectedHand(_make_hand((0.58 + dx, 0.52 + dy), spread=0.04), "left", 0.95),
+                DetectedHand(_make_hand((0.38, 0.52), spread=0.04), "right", 0.95),
+            ]
+            sels_a.append(t1.process_frame([p_a], h_a))
+
+            # Shifted right and scaled 1.4x (closer to camera)
+            scale = 1.4
+            p_b = _make_pose(
+                center_x=0.60,
+                center_y=0.50,
+                shoulder_w=0.20 * scale,
+                wrist_l=(0.60 + (0.10 + dx) * scale, 0.50 + (0.07 + dy) * scale),
+                wrist_r=(0.60 - 0.10 * scale, 0.50 + 0.07 * scale),
+            )
+            h_b = [
+                DetectedHand(_make_hand((0.60 + (0.10 + dx) * scale, 0.50 + (0.07 + dy) * scale), spread=0.04 * scale, z_step=0.01 * scale), "left", 0.95),
+                DetectedHand(_make_hand((0.60 - 0.10 * scale, 0.50 + 0.07 * scale), spread=0.04 * scale, z_step=0.01 * scale), "right", 0.95),
+            ]
+            sels_b.append(t2.process_frame([p_b], h_b))
+
+        seq_a = build_sequence_30x262(sels_a)
+        seq_b = build_sequence_30x262(sels_b)
+        self.assertEqual(seq_a.shape, (30, 262))
+        self.assertTrue(np.isfinite(seq_a).all())
+        # Static coords + velocities + distances stay nearly identical after normalization
+        np.testing.assert_allclose(seq_a[:, :258], seq_b[:, :258], atol=1e-4)
+
+    def test_signer_independent_split_and_augmentation(self) -> None:
+        signers = [f"s{i // 4:02d}" for i in range(48)]  # 12 unique signers x 4 clips
+        labels = [i % 4 for i in range(48)]
+        tr, va, te = signer_independent_split(signers, labels, seed=42)
+
+        tr_s = {signers[i] for i in tr}
+        va_s = {signers[i] for i in va}
+        te_s = {signers[i] for i in te}
+        self.assertTrue(tr_s.isdisjoint(va_s))
+        self.assertTrue(tr_s.isdisjoint(te_s))
+        self.assertTrue(va_s.isdisjoint(te_s))
+        self.assertEqual(len(tr) + len(va) + len(te), len(signers))
+
+        tracker = PrimarySignerTracker()
+        sels = [
+            tracker.process_frame(
+                [_make_pose()],
+                [DetectedHand(_make_hand((0.62, 0.55)), "left", 0.95)],
+            )
+            for _ in range(15)
+        ]
+        base = build_sequence_30x262(sels)
+        mirrored = mirror_sequence_262(base)
+        self.assertEqual(mirrored[0, 258], 0.0)
+        self.assertEqual(mirrored[0, 259], 1.0)
+
+        rng = np.random.default_rng(7)
+        aug = augment_sequence_262(base, rng)
+        self.assertEqual(aug.shape, (30, 262))
+        self.assertTrue(np.isfinite(aug).all())
+
+    def test_ownership_competition_drops_hand_near_bystander_wrist(self) -> None:
+        tracker = PrimarySignerTracker()
+        primary_pose = _make_pose(center_x=0.50, shoulder_w=0.26, wrist_l=(0.64, 0.56), wrist_r=(0.36, 0.56))
+        # Bystander steps close to the right edge of primary signer's ROI
+        bystander_pose = _make_pose(center_x=0.22, shoulder_w=0.22, wrist_l=(0.30, 0.56), wrist_r=(0.14, 0.56))
+        # Hand at (0.31, 0.56) is within 0.55*0.26=0.143 of primary right wrist (0.05),
+        # yet much closer to bystander's left wrist (0.01). Ownership check must reject it.
+        foreign_hand = DetectedHand(_make_hand((0.31, 0.56)), handedness="left", score=0.96)
+        sel = tracker.process_frame([bystander_pose, primary_pose], [foreign_hand])
+        self.assertTrue(sel.has_primary_pose)
+        self.assertFalse(sel.has_left_hand)
+        self.assertFalse(sel.has_right_hand)
+
+    def test_temperature_scaling_and_bundle_passes_repo_validator(self) -> None:
+        cfg = json.loads((REPO_ROOT / "ml/config/vsl_hcm_v1.json").read_text(encoding="utf-8"))
+        labels = list(cfg["labels"])
+        word_ids = [w for w in labels if w != "none"]
+
+        rng = np.random.default_rng(123)
+        # Overconfident synthetic logits on stage1 (11 active classes)
+        val_logits = np.full((30, len(labels)), -4.0, dtype=np.float32)
+        val_labels = np.array([i % 11 for i in range(30)], dtype=np.int64)
+        for row_idx, lbl in enumerate(val_labels):
+            val_logits[row_idx, lbl] = 6.0
+        masked = compute_masked_active_logits(val_logits, list(range(11)))
+        temp = fit_temperature_scaling(masked, val_labels)
+        self.assertGreaterEqual(temp, 0.6)
+        probs = softmax_logits(masked, temperature=temp)
+        np.testing.assert_allclose(probs.sum(axis=-1), 1.0, atol=1e-5)
+
+        per_word_acc = {w: (0.94 if w in cfg["stages"]["stage1"] else 0.0) for w in word_ids}
+        meta = build_bundle_meta(
+            version=cfg["bundleVersion"],
+            preprocess_version=cfg["preprocessVersion"],
+            word_ids=word_ids,
+            per_word_val_acc=per_word_acc,
+            active_words=[w for w in cfg["stages"]["stage1"] if w != "none"],
+            target_enabled_val_acc=0.90,
+        )
+        enabled_words = [w["id"] for w in meta["words"] if w["enabled"]]
+        self.assertEqual(len(enabled_words), 10)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            bundle_dir = Path(tmpdir) / "recognizer-bundle"
+            export_recognizer_bundle(
+                out_bundle_dir=bundle_dir,
+                tflite_bytes=b"TFL3-MOCK-HEADER-FOR-SCHEMA-TEST",
+                labels=labels,
+                meta=meta,
+                golden_frames=rng.normal(0.0, 0.2, size=(22, 30, 262)).astype(np.float32),
+                golden_logits=masked[:22],
+            )
+            proc = subprocess.run(
+                ["node", str(REPO_ROOT / "scripts/validate-recognizer-bundle.mjs"), str(bundle_dir)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0, msg=proc.stdout + proc.stderr)
+            self.assertIn("Bundle validation PASSED", proc.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

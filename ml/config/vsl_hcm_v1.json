@@ -1,0 +1,103 @@
+{
+  "bundleVersion": "1.0.0-hcm-v1",
+  "preprocessVersion": "vsl-hcm-262-v1",
+  "dialect": "HCM",
+  "dialectNote": "Ngon ngu ky hieu TP.HCM (Mien Nam). Khong tron du lieu phuong ngu khac trong V1.",
+  "windowMs": 1000,
+  "steps": 30,
+  "features": 262,
+  "decoderDefaults": {
+    "threshold": 0.8,
+    "margin": 0.2,
+    "minHoldMs": 500,
+    "cooldownMs": 700
+  },
+  "enabledCriteria": {
+    "contractFloorValAcc": 0.85,
+    "targetEnabledValAcc": 0.9,
+    "minGoldenSamples": 20
+  },
+  "labels": [
+    "none",
+    "xin_chao",
+    "cam_on",
+    "xin_loi",
+    "toi",
+    "ban",
+    "co",
+    "khong",
+    "muon",
+    "an",
+    "uong",
+    "nuoc",
+    "mua",
+    "bao_nhieu",
+    "tien",
+    "dau",
+    "bac_si",
+    "giup_do",
+    "di",
+    "nha",
+    "doi"
+  ],
+  "stages": {
+    "stage1": [
+      "none",
+      "xin_chao",
+      "cam_on",
+      "xin_loi",
+      "toi",
+      "ban",
+      "an",
+      "uong",
+      "nuoc",
+      "dau",
+      "giup_do"
+    ],
+    "stage2": [
+      "none",
+      "xin_chao",
+      "cam_on",
+      "xin_loi",
+      "toi",
+      "ban",
+      "co",
+      "khong",
+      "muon",
+      "an",
+      "uong",
+      "nuoc",
+      "mua",
+      "bao_nhieu",
+      "tien",
+      "dau",
+      "bac_si",
+      "giup_do",
+      "di",
+      "nha",
+      "doi"
+    ]
+  },
+  "primarySigner": {
+    "numPoses": 3,
+    "numHands": 4,
+    "minPoseVisibility": 0.35,
+    "minShoulderWidth": 0.08,
+    "centerTargetX": 0.5,
+    "centerTargetY": 0.45,
+    "trackingHysteresisMaxJump": 0.18,
+    "wristMatchRadiusTorsoRatio": 0.55,
+    "minValidHandFrames": 4
+  },
+  "collectionPlan": {
+    "minSignersStage1": 12,
+    "recommendedSignersStage1": 15,
+    "clipsPerWordPerSigner": 6,
+    "noneClipsTotalRecommended": 400,
+    "splits": {
+      "trainRatio": 0.7,
+      "valRatio": 0.15,
+      "testRatio": 0.15
+    }
+  }
+}
