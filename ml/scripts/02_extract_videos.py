@@ -1,4 +1,4 @@
-"""Extract (N, 30, 262) dataset from raw signer folders using MediaPipe + PrimarySignerTracker."""
+"""Extract (N, 30, 262) dataset + lighting/sharpness quality metrics from raw videos."""
 
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ def _extract_single_video(
     pose_landmarker: object,
     hand_landmarker: object,
     tracker_cfg: PrimarySignerConfig,
-) -> tuple[np.ndarray, float, float]:
+) -> tuple[np.ndarray, float, float, float, float]:
     import cv2
     import mediapipe as mp
 
@@ -38,12 +38,20 @@ def _extract_single_video(
     selections = []
     valid_hand_frames = 0
     valid_pose_frames = 0
+    luma_values: List[float] = []
+    blur_values: List[float] = []
 
     try:
         while True:
             ok, bgr = cap.read()
             if not ok:
                 break
+
+            gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+            luma_values.append(float(np.mean(gray)))
+            if len(luma_values) % 5 == 1:
+                blur_values.append(float(cv2.Laplacian(gray, cv2.CV_64F).var()))
+
             rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
             mp_img = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
 
@@ -82,12 +90,14 @@ def _extract_single_video(
         cap.release()
 
     if len(selections) == 0:
-        return np.zeros((WINDOW_STEPS, FEATURE_DIM), dtype=np.float32), 0.0, 0.0
+        return np.zeros((WINDOW_STEPS, FEATURE_DIM), dtype=np.float32), 0.0, 0.0, 0.0, 0.0
 
     seq = build_sequence_30x262(selections, target_steps=WINDOW_STEPS)
     hand_rate = valid_hand_frames / len(selections)
     pose_rate = valid_pose_frames / len(selections)
-    return seq, float(hand_rate), float(pose_rate)
+    mean_luma = float(np.mean(luma_values)) if luma_values else 0.0
+    mean_blur = float(np.mean(blur_values)) if blur_values else 0.0
+    return seq, float(hand_rate), float(pose_rate), mean_luma, mean_blur
 
 
 def main() -> None:
@@ -152,6 +162,8 @@ def main() -> None:
     signers_list: List[str] = []
     hand_rates: List[float] = []
     pose_rates: List[float] = []
+    brightness_list: List[float] = []
+    blur_list: List[float] = []
     skipped: List[dict] = []
 
     with (
@@ -159,12 +171,22 @@ def main() -> None:
         vision.HandLandmarker.create_from_options(hand_opts) as hand_lm,
     ):
         for signer_id, wid, vpath in tqdm(jobs, desc="Extracting 30x262"):
-            seq, h_rate, p_rate = _extract_single_video(vpath, pose_lm, hand_lm, tracker_cfg)
+            seq, h_rate, p_rate, mean_luma, mean_blur = _extract_single_video(
+                vpath, pose_lm, hand_lm, tracker_cfg
+            )
             valid_hands = int(np.sum((seq[:, 258] > 0.5) | (seq[:, 259] > 0.5)))
             has_pose = int(np.sum(seq[:, 260] > 0.5))
 
             if has_pose < 8 or (wid != "none" and valid_hands < min_valid_hand_frames):
-                skipped.append({"file": vpath.name, "word": wid, "pose_steps": has_pose, "hand_steps": valid_hands})
+                skipped.append(
+                    {
+                        "file": vpath.name,
+                        "word": wid,
+                        "pose_steps": has_pose,
+                        "hand_steps": valid_hands,
+                        "brightness": round(mean_luma, 1),
+                    }
+                )
                 continue
 
             features_list.append(seq)
@@ -172,12 +194,16 @@ def main() -> None:
             signers_list.append(signer_id)
             hand_rates.append(h_rate)
             pose_rates.append(p_rate)
+            brightness_list.append(mean_luma)
+            blur_list.append(mean_blur)
 
     out_path = Path(args.out_npz)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     X = np.stack(features_list, axis=0).astype(np.float32)
     y = np.asarray(y_list, dtype=np.int64)
     signers = np.asarray(signers_list)
+    brightness_arr = np.asarray(brightness_list, dtype=np.float32)
+    blur_arr = np.asarray(blur_list, dtype=np.float32)
 
     np.savez_compressed(
         out_path,
@@ -186,23 +212,35 @@ def main() -> None:
         signer_ids=signers,
         hand_rates=np.asarray(hand_rates, dtype=np.float32),
         pose_rates=np.asarray(pose_rates, dtype=np.float32),
+        brightness=brightness_arr,
+        blur_scores=blur_arr,
         labels=np.asarray(labels),
         preprocess_version=np.asarray([cfg["preprocessVersion"]]),
     )
 
+    per_word_counts = {labels[i]: int(np.sum(y == i)) for i in range(len(labels)) if np.any(y == i)}
     manifest = {
         "totalVideosScanned": len(jobs),
         "keptSamples": int(len(X)),
         "skippedCount": len(skipped),
         "uniqueSigners": len(set(signers_list)),
-        "meanHandRate": float(np.mean(hand_rates)) if hand_rates else 0.0,
-        "meanPoseRate": float(np.mean(pose_rates)) if pose_rates else 0.0,
+        "meanHandRate": round(float(np.mean(hand_rates)), 4) if hand_rates else 0.0,
+        "meanPoseRate": round(float(np.mean(pose_rates)), 4) if pose_rates else 0.0,
+        "lightingDistribution": {
+            "dark_lt70": int(np.sum(brightness_arr < 70)),
+            "normal_70_170": int(np.sum((brightness_arr >= 70) & (brightness_arr <= 170))),
+            "bright_gt170": int(np.sum(brightness_arr > 170)),
+        },
+        "perWordKeptCounts": per_word_counts,
         "skippedSamples": skipped[:50],
     }
     out_path.with_suffix(".manifest.json").write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
     )
-    print(f"Saved {X.shape} to {out_path} (unique signers={manifest['uniqueSigners']}, skipped={len(skipped)})")
+    print(
+        f"Saved {X.shape} to {out_path} | Signers={manifest['uniqueSigners']} | "
+        f"MeanHandRate={manifest['meanHandRate']:.1%} | Skipped={len(skipped)}"
+    )
 
 
 if __name__ == "__main__":

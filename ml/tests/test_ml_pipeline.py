@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
 from pathlib import Path
 import subprocess
@@ -13,7 +14,13 @@ import numpy as np
 from ml.src.bundle import build_bundle_meta, export_recognizer_bundle
 from ml.src.dataset import augment_sequence_262, mirror_sequence_262, signer_independent_split
 from ml.src.features import FEATURE_DIM, WINDOW_STEPS, build_sequence_30x262
-from ml.src.model import compute_masked_active_logits, fit_temperature_scaling, softmax_logits
+from ml.src.model import (
+    SUPPORTED_BACKBONES,
+    compute_masked_active_logits,
+    evaluate_decoder_operating_point,
+    fit_temperature_scaling,
+    softmax_logits,
+)
 from ml.src.primary_signer import DetectedHand, PrimarySignerTracker
 
 
@@ -198,6 +205,50 @@ class MlPipelineTests(unittest.TestCase):
         self.assertGreaterEqual(temp, 0.6)
         probs = softmax_logits(masked, temperature=temp)
         np.testing.assert_allclose(probs.sum(axis=-1), 1.0, atol=1e-5)
+
+        op = evaluate_decoder_operating_point(probs, val_labels, none_index=0, threshold=0.80, margin=0.20)
+        self.assertGreaterEqual(op["acceptedWordPrecision"], 0.99)
+        self.assertEqual(op["noneFalsePositiveRate"], 0.0)
+        self.assertEqual(set(SUPPORTED_BACKBONES), {"tcn_bigru", "tcn_only", "bigru_only"})
+
+        # Verify false-positive tracking when a `none` sample has overconfident wrong logit
+        bad_probs = np.zeros((2, len(labels)), dtype=np.float32)
+        bad_probs[0, 1] = 0.92
+        bad_probs[0, 0] = 0.08
+        bad_probs[1, 0] = 0.95
+        bad_probs[1, 1] = 0.05
+        op_bad = evaluate_decoder_operating_point(bad_probs, np.array([0, 0]), none_index=0, threshold=0.80, margin=0.20)
+        self.assertAlmostEqual(op_bad["noneFalsePositiveRate"], 0.5, places=4)
+
+        # Verify reporting helpers inside 03_train_and_eval.py (per-word, lighting, signers, confusions)
+        spec = importlib.util.spec_from_file_location(
+            "train_and_eval", REPO_ROOT / "ml/scripts/03_train_and_eval.py"
+        )
+        assert spec is not None and spec.loader is not None
+        train_mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(train_mod)
+
+        y_true = np.array([0, 1, 1, 2, 2, 2], dtype=np.int64)
+        y_pred = np.array([0, 1, 2, 2, 2, 1], dtype=np.int64)
+        probs_mock = np.full((6, 21), 0.01, dtype=np.float32)
+        probs_mock[np.arange(6), y_pred] = 0.85
+        per_word = train_mod._compute_per_word_table(
+            y_true, y_pred, probs_mock, labels, [0, 1, 2], target_acc=0.90
+        )
+        self.assertEqual(per_word[0]["word"], "none")
+        self.assertAlmostEqual(per_word[0]["accuracy"], 1.0)
+        luma = np.array([50.0, 60.0, 120.0, 130.0, 190.0, 200.0], dtype=np.float32)
+        l_stats = train_mod._compute_lighting_breakdown(y_true, y_pred, luma)
+        self.assertEqual(l_stats["dark (<70)"]["count"], 2)
+        self.assertEqual(l_stats["normal (70-170)"]["count"], 2)
+        self.assertEqual(l_stats["bright (>170)"]["count"], 2)
+        s_stats = train_mod._compute_signer_breakdown(
+            y_true, y_pred, np.array(["s1", "s1", "s2", "s2", "s3", "s3"])
+        )
+        self.assertEqual(len(s_stats), 3)
+        cm = np.array([[1, 0, 0], [0, 1, 1], [0, 1, 2]])
+        top_c = train_mod._top_confusions(cm, ["none", "xin_chao", "cam_on"])
+        self.assertEqual(len(top_c), 2)
 
         per_word_acc = {w: (0.94 if w in cfg["stages"]["stage1"] else 0.0) for w in word_ids}
         meta = build_bundle_meta(

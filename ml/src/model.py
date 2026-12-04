@@ -1,14 +1,16 @@
-"""Lightweight TFLite-friendly temporal model & probability calibration for VSL-HCM."""
+"""Lightweight TFLite-friendly temporal models, calibration & operating-point metrics."""
 
 from __future__ import annotations
 
-import math
 from pathlib import Path
-from typing import Any, Sequence, Tuple
+from typing import Any, Dict, Sequence
 
 import numpy as np
 
 from .features import FEATURE_DIM, WINDOW_STEPS
+
+
+SUPPORTED_BACKBONES = ("tcn_bigru", "tcn_only", "bigru_only")
 
 
 def softmax_logits(logits: np.ndarray, temperature: float = 1.0) -> np.ndarray:
@@ -64,14 +66,89 @@ def compute_masked_active_logits(
     return arr
 
 
+def evaluate_decoder_operating_point(
+    probs: np.ndarray,
+    y_true: np.ndarray,
+    none_index: int = 0,
+    threshold: float = 0.80,
+    margin: float = 0.20,
+) -> Dict[str, float]:
+    """Simulate WordLockDecoder confidence/margin gates on calibrated probabilities.
+
+    Measures:
+    - acceptedWordPrecision: accuracy among word predictions that clear threshold & margin
+    - wordAcceptRate: fraction of real word clips accepted instead of sent to unclear
+    - noneFalsePositiveRate: fraction of `none` (background/idle) clips wrongly locked as a word
+    - expectedCalibrationError: 10-bin ECE on top-1 probability
+    """
+    p = np.asarray(probs, dtype=np.float64)
+    y = np.asarray(y_true, dtype=np.int64)
+    if p.ndim != 2 or len(p) == 0:
+        return {
+            "acceptedWordPrecision": 0.0,
+            "wordAcceptRate": 0.0,
+            "noneFalsePositiveRate": 0.0,
+            "expectedCalibrationError": 0.0,
+        }
+
+    top1_idx = np.argmax(p, axis=-1)
+    sorted_p = np.sort(p, axis=-1)
+    top1_p = sorted_p[:, -1]
+    top2_p = sorted_p[:, -2] if p.shape[1] >= 2 else np.zeros_like(top1_p)
+
+    # Matches WordLockDecoder: non-none prediction must pass threshold and margin
+    passes_gate = (top1_idx != none_index) & (top1_p >= threshold) & ((top1_p - top2_p) >= margin)
+
+    word_mask = y != none_index
+    none_mask = y == none_index
+
+    accepted_word_samples = int(np.sum(passes_gate & word_mask))
+    total_word_samples = int(np.sum(word_mask))
+    accepted_correct_words = int(np.sum(passes_gate & word_mask & (top1_idx == y)))
+
+    accepted_word_precision = (
+        float(accepted_correct_words / accepted_word_samples)
+        if accepted_word_samples > 0
+        else 0.0
+    )
+    word_accept_rate = (
+        float(accepted_word_samples / total_word_samples)
+        if total_word_samples > 0
+        else 0.0
+    )
+    none_fp = int(np.sum(passes_gate & none_mask))
+    none_total = int(np.sum(none_mask))
+    none_false_positive_rate = float(none_fp / none_total) if none_total > 0 else 0.0
+
+    # 10-bin Expected Calibration Error
+    ece = 0.0
+    correct = (top1_idx == y).astype(np.float64)
+    for b in range(10):
+        lo, hi = b * 0.1, (b + 1) * 0.1
+        in_bin = (top1_p >= lo) & (top1_p <= hi if b == 9 else top1_p < hi)
+        cnt = int(np.sum(in_bin))
+        if cnt > 0:
+            ece += (cnt / len(y)) * abs(float(np.mean(correct[in_bin])) - float(np.mean(top1_p[in_bin])))
+
+    return {
+        "acceptedWordPrecision": round(accepted_word_precision, 4),
+        "wordAcceptRate": round(word_accept_rate, 4),
+        "noneFalsePositiveRate": round(none_false_positive_rate, 4),
+        "expectedCalibrationError": round(ece, 4),
+    }
+
+
 def build_vsl_temporal_model(
     num_classes: int = 21,
     steps: int = WINDOW_STEPS,
     features: int = FEATURE_DIM,
     dropout_rate: float = 0.25,
-    use_unrolled_bigru: bool = True,
+    backbone: str = "tcn_bigru",
 ) -> Any:
-    """Build a compact TFLite-BUILTIN-compatible Multi-Scale TCN + BiGRU classifier."""
+    """Build compact TFLite-BUILTIN temporal classifier (`tcn_bigru`, `tcn_only`, `bigru_only`)."""
+    if backbone not in SUPPORTED_BACKBONES:
+        raise ValueError(f"Unsupported backbone '{backbone}', choose from {SUPPORTED_BACKBONES}")
+
     import tensorflow as tf
     from tensorflow.keras import layers
 
@@ -82,37 +159,37 @@ def build_vsl_temporal_model(
     x = layers.LayerNormalization(epsilon=1e-5, name="spatial_ln")(x)
     x = layers.Dropout(dropout_rate * 0.6)(x)
 
-    # Multi-scale dilated temporal convolutions (residual TCN blocks)
-    for idx, dilation in enumerate((1, 2, 4), start=1):
-        res = x
-        h = layers.Conv1D(
-            128,
-            kernel_size=3,
-            padding="same",
-            dilation_rate=dilation,
-            activation="gelu",
-            name=f"tcn_conv_{idx}a",
-        )(x)
-        h = layers.LayerNormalization(epsilon=1e-5, name=f"tcn_ln_{idx}")(h)
-        h = layers.Dropout(dropout_rate)(h)
-        h = layers.Conv1D(
-            128,
-            kernel_size=3,
-            padding="same",
-            dilation_rate=1,
-            name=f"tcn_conv_{idx}b",
-        )(h)
-        x = layers.Add(name=f"tcn_res_{idx}")([res, h])
+    if backbone in ("tcn_bigru", "tcn_only"):
+        for idx, dilation in enumerate((1, 2, 4), start=1):
+            res = x
+            h = layers.Conv1D(
+                128,
+                kernel_size=3,
+                padding="same",
+                dilation_rate=dilation,
+                activation="gelu",
+                name=f"tcn_conv_{idx}a",
+            )(x)
+            h = layers.LayerNormalization(epsilon=1e-5, name=f"tcn_ln_{idx}")(h)
+            h = layers.Dropout(dropout_rate)(h)
+            h = layers.Conv1D(
+                128,
+                kernel_size=3,
+                padding="same",
+                dilation_rate=1,
+                name=f"tcn_conv_{idx}b",
+            )(h)
+            x = layers.Add(name=f"tcn_res_{idx}")([res, h])
 
-    if use_unrolled_bigru:
+    if backbone in ("tcn_bigru", "bigru_only"):
         # Unrolling fixed 30 steps avoids TensorList ops so TFLite uses 100% BUILTINS.
+        units = 96 if backbone == "bigru_only" else 64
         x = layers.Bidirectional(
-            layers.GRU(64, return_sequences=True, unroll=True, dropout=dropout_rate * 0.5),
+            layers.GRU(units, return_sequences=True, unroll=True, dropout=dropout_rate * 0.5),
             name="temporal_bigru",
         )(x)
         x = layers.LayerNormalization(epsilon=1e-5, name="bigru_ln")(x)
 
-    # Combine global average, global max, and center-weighted temporal summary
     avg_pool = layers.GlobalAveragePooling1D(name="gap")(x)
     max_pool = layers.GlobalMaxPooling1D(name="gmp")(x)
     pooled = layers.Concatenate(name="pool_concat")([avg_pool, max_pool])
@@ -121,7 +198,7 @@ def build_vsl_temporal_model(
     head = layers.Dropout(dropout_rate)(head)
     logits = layers.Dense(num_classes, name="logits")(head)
 
-    return tf.keras.Model(inputs=inp, outputs=logits, name="handtalk_vsl_hcm_v1")
+    return tf.keras.Model(inputs=inp, outputs=logits, name=f"handtalk_vsl_hcm_{backbone}")
 
 
 def export_model_to_tflite(
@@ -166,7 +243,6 @@ def export_model_to_tflite(
     try:
         tflite_bytes = converter.convert()
     except Exception:
-        # Fallback if a TF build rejects unrolled recurrent graph under pure builtins.
         converter.target_spec.supported_ops = [
             tf.lite.OpsSet.TFLITE_BUILTINS,
             tf.lite.OpsSet.SELECT_TF_OPS,
