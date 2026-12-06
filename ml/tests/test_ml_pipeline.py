@@ -384,6 +384,39 @@ class MlPipelineTests(unittest.TestCase):
             f2.write_bytes(b"same-video-bytes")
             self.assertEqual(ex_mod.file_sha256(f1), ex_mod.file_sha256(f2))
 
+    def test_hand_dropout_augmentation_and_training_upgrade_contract(self) -> None:
+        tracker = PrimarySignerTracker()
+        sels = []
+        for step in range(15):
+            dx = step * 0.004
+            pose = _make_pose(center_x=0.5, shoulder_w=0.24, wrist_l=(0.62 + dx, 0.54), wrist_r=(0.38, 0.54))
+            hands = [DetectedHand(_make_hand((0.62 + dx, 0.54)), "left", 0.95)]
+            sels.append(tracker.process_frame([pose], hands))
+
+        seq = build_sequence_30x262(sels)
+        orig_hand_frames = int(np.sum(seq[:, 258] > 0.5))
+        self.assertEqual(orig_hand_frames, WINDOW_STEPS)
+
+        rng = np.random.default_rng(123)
+        aug = augment_sequence_262(seq, rng, allow_mirror=False, hand_drop_prob=1.0)
+        self.assertEqual(aug.shape, (WINDOW_STEPS, FEATURE_DIM))
+        self.assertTrue(np.all(np.isfinite(aug)))
+
+        dropped = np.where((aug[:, 258] < 0.5) & (aug[:, 259] < 0.5))[0]
+        self.assertGreaterEqual(len(dropped), 1)
+        self.assertLessEqual(len(dropped), 2)
+        for dt in dropped:
+            self.assertTrue(np.all(aug[dt, 0:126] == 0.0))
+            self.assertTrue(np.all(aug[dt, 249:258] == 0.0))
+            self.assertEqual(float(aug[dt, 260]), 1.0)
+
+        train_src = (REPO_ROOT / "ml/scripts/03_train_and_eval.py").read_text(encoding="utf-8")
+        self.assertIn("label_smoothing=0.05", train_src)
+        self.assertIn("sample_weight=sample_weight", train_src)
+        model_src = (REPO_ROOT / "ml/src/model.py").read_text(encoding="utf-8")
+        self.assertIn("SpatialDropout1D", model_src)
+        self.assertIn("regularizers.l2", model_src)
+
 
 if __name__ == "__main__":
     unittest.main()

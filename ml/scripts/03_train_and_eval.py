@@ -374,12 +374,17 @@ def _train_single_backbone(
     counts = {idx: int(np.sum(y_train == idx)) for idx in active_idx}
     max_cnt = max(counts.values())
     class_weight = {
-        idx: (float(max_cnt / max(counts.get(idx, 1), 1)) if idx in active_idx else 0.0)
+        idx: (min(5.0, float(max_cnt / max(counts.get(idx, 1), 1))) if idx in active_idx else 0.0)
         for idx in range(len(labels))
     }
 
+    num_classes = len(labels)
+    y_train_oh = tf.keras.utils.to_categorical(y_train, num_classes=num_classes)
+    y_val_oh = tf.keras.utils.to_categorical(y_val, num_classes=num_classes)
+    sample_weight = np.array([class_weight[int(yi)] for yi in y_train], dtype=np.float32)
+
     model = build_vsl_temporal_model(
-        num_classes=len(labels),
+        num_classes=num_classes,
         steps=int(cfg["steps"]),
         features=int(cfg["features"]),
         backbone=backbone,
@@ -388,7 +393,7 @@ def _train_single_backbone(
 
     model.compile(
         optimizer=tf.keras.optimizers.AdamW(learning_rate=1.2e-3, weight_decay=2e-4),
-        loss=tf.keras.losses.SparseCategoricalCrossentropy(from_logits=True),
+        loss=tf.keras.losses.CategoricalCrossentropy(from_logits=True, label_smoothing=0.05),
         metrics=["accuracy"],
     )
 
@@ -397,23 +402,23 @@ def _train_single_backbone(
 
     callbacks = [
         tf.keras.callbacks.ModelCheckpoint(
-            filepath=str(best_keras), monitor="val_accuracy", mode="max", save_best_only=True
+            filepath=str(best_keras), monitor="val_loss", mode="min", save_best_only=True
         ),
         tf.keras.callbacks.ReduceLROnPlateau(
-            monitor="val_loss", factor=0.5, patience=6, min_lr=1e-5
+            monitor="val_loss", mode="min", factor=0.5, patience=6, min_lr=1e-5
         ),
         tf.keras.callbacks.EarlyStopping(
-            monitor="val_accuracy", mode="max", patience=14, restore_best_weights=True
+            monitor="val_loss", mode="min", patience=15, restore_best_weights=True
         ),
     ]
 
     hist = model.fit(
         X_train,
-        y_train,
-        validation_data=(X_val, y_val),
+        y_train_oh,
+        sample_weight=sample_weight,
+        validation_data=(X_val, y_val_oh),
         epochs=epochs,
         batch_size=batch_size,
-        class_weight=class_weight,
         callbacks=callbacks,
         verbose=verbose,
     )
@@ -775,6 +780,7 @@ def main() -> None:
         "tensorflow": tf.__version__,
         "numpy": np.__version__,
         "args": vars(args),
+        "labelSmoothing": 0.05,
         "selectedBackbone": best["backbone"],
     }
     (out_dir / "run_config_snapshot.json").write_text(json.dumps(snapshot, indent=2), encoding="utf-8")

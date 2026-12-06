@@ -137,12 +137,14 @@ def augment_sequence_262(
     seq: np.ndarray,
     rng: np.random.Generator,
     allow_mirror: bool = True,
+    hand_drop_prob: float = 0.25,
 ) -> np.ndarray:
     """Apply realistic camera & skeleton augmentations and recompute temporal features.
 
     Simulates:
     - varying signing speed and sliding-window phase offsets (`temporal shift` / edge hold),
     - front-camera close-up framing (hips cut off below frame),
+    - brief dim-light / motion-blur hand detection drops (1-2 frames),
     - scale/distance, slight camera tilt, landmark jitter, and left/right handedness.
     """
     arr = np.asarray(seq, dtype=np.float32)
@@ -189,7 +191,17 @@ def augment_sequence_262(
             pose[9:11] = 0.0
         warped[t, 126:159] = pose.reshape(-1)
 
-    # 3. Optional left/right handedness mirror
+    # 3. Simulate brief 1-2 frame MediaPipe hand misses in low light / motion blur
+    if hand_drop_prob > 0.0 and float(rng.random()) < hand_drop_prob:
+        hand_steps = np.where((warped[:, 258] > 0.5) | (warped[:, 259] > 0.5))[0]
+        if len(hand_steps) >= 6:
+            drop_count = int(rng.integers(1, 3))
+            drop_idx = rng.choice(hand_steps, size=min(drop_count, len(hand_steps) - 4), replace=False)
+            for dt in drop_idx:
+                warped[int(dt), 0:126] = 0.0
+                warped[int(dt), 258:260] = 0.0
+
+    # 4. Optional left/right handedness mirror
     if allow_mirror and float(rng.random()) < 0.35:
         warped = mirror_sequence_262(warped)
 

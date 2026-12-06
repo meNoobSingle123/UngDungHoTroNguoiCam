@@ -142,7 +142,8 @@ def build_vsl_temporal_model(
     num_classes: int = 21,
     steps: int = WINDOW_STEPS,
     features: int = FEATURE_DIM,
-    dropout_rate: float = 0.25,
+    dropout_rate: float = 0.28,
+    l2_weight: float = 1e-4,
     backbone: str = "tcn_bigru",
 ) -> Any:
     """Build compact TFLite-BUILTIN temporal classifier (`tcn_bigru`, `tcn_only`, `bigru_only`)."""
@@ -150,14 +151,15 @@ def build_vsl_temporal_model(
         raise ValueError(f"Unsupported backbone '{backbone}', choose from {SUPPORTED_BACKBONES}")
 
     import tensorflow as tf
-    from tensorflow.keras import layers
+    from tensorflow.keras import layers, regularizers
 
+    reg = regularizers.l2(l2_weight) if l2_weight > 0.0 else None
     inp = layers.Input(shape=(steps, features), name="frames_in")
 
-    # Frame-wise projection & normalization
-    x = layers.Dense(128, activation="gelu", name="spatial_proj")(inp)
+    # Frame-wise projection & channel-wise SpatialDropout1D to resist noisy dim-light joints
+    x = layers.Dense(128, activation="gelu", kernel_regularizer=reg, name="spatial_proj")(inp)
     x = layers.LayerNormalization(epsilon=1e-5, name="spatial_ln")(x)
-    x = layers.Dropout(dropout_rate * 0.6)(x)
+    x = layers.SpatialDropout1D(min(0.45, dropout_rate * 0.7), name="spatial_drop")(x)
 
     if backbone in ("tcn_bigru", "tcn_only"):
         for idx, dilation in enumerate((1, 2, 4), start=1):
@@ -168,15 +170,17 @@ def build_vsl_temporal_model(
                 padding="same",
                 dilation_rate=dilation,
                 activation="gelu",
+                kernel_regularizer=reg,
                 name=f"tcn_conv_{idx}a",
             )(x)
             h = layers.LayerNormalization(epsilon=1e-5, name=f"tcn_ln_{idx}")(h)
-            h = layers.Dropout(dropout_rate)(h)
+            h = layers.SpatialDropout1D(min(0.45, dropout_rate * 0.8), name=f"tcn_sdrop_{idx}")(h)
             h = layers.Conv1D(
                 128,
                 kernel_size=3,
                 padding="same",
                 dilation_rate=1,
+                kernel_regularizer=reg,
                 name=f"tcn_conv_{idx}b",
             )(h)
             x = layers.Add(name=f"tcn_res_{idx}")([res, h])
@@ -194,7 +198,7 @@ def build_vsl_temporal_model(
     max_pool = layers.GlobalMaxPooling1D(name="gmp")(x)
     pooled = layers.Concatenate(name="pool_concat")([avg_pool, max_pool])
 
-    head = layers.Dense(96, activation="gelu", name="head_dense")(pooled)
+    head = layers.Dense(96, activation="gelu", kernel_regularizer=reg, name="head_dense")(pooled)
     head = layers.Dropout(dropout_rate)(head)
     logits = layers.Dense(num_classes, name="logits")(head)
 
