@@ -278,6 +278,26 @@ describe('Honesty & Play Store compliance invariants (Rules 11, 12, 14, 15)', ()
     assert.ok(VI_STRINGS.dictionary.saveToCardsButton.length > 0);
     assert.ok(VI_STRINGS.dictionary.saveToCardsSuccess.length > 0);
   });
+
+  it('cites verified QIPEDC South and common video codes for the 8 aligned words', async () => {
+    const { WORD_DETAILS_MAP } = await import('../../src/features/dictionary/dictionaryDetails.ts');
+    const expectedCodes: Partial<Record<WordId, string>> = {
+      xin_chao: 'W00489',
+      xin_loi: 'W03990',
+      ban: 'W00110N',
+      muon: 'W02221N',
+      bao_nhieu: 'W00147',
+      giup_do: 'W01497N',
+      di: 'W01190',
+      doi: 'W01304N',
+    };
+    for (const [wid, code] of Object.entries(expectedCodes) as Array<[WordId, string]>) {
+      assert.ok(
+        WORD_DETAILS_MAP[wid].notes.includes(code),
+        `Word ${wid} notes should cite verified QIPEDC code ${code}`
+      );
+    }
+  });
 });
 
 
