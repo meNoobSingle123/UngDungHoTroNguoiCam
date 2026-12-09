@@ -557,6 +557,19 @@ class MlPipelineTests(unittest.TestCase):
         self.assertTrue(raw_tr_s.isdisjoint(raw_te_s))
         self.assertIn(ban_idx, trained_c)
 
+    def test_kaggle_notebook_uses_shallow_lookup_and_guards_skipped_kfold(self) -> None:
+        import json
+
+        nb_path = Path(__file__).resolve().parents[1] / "notebooks/HandTalk_VSL_HCM_Kaggle_Train.ipynb"
+        nb = json.loads(nb_path.read_text(encoding="utf-8"))
+        sources = "\n".join("".join(c.get("source", [])) for c in nb.get("cells", []))
+
+        self.assertNotIn("Path('/kaggle/input').glob('**/", sources)
+        self.assertIn("_find_input_repo_dirs", sources)
+        self.assertIn("_find_dir_shallow", sources)
+        self.assertIn("cv.get('folds')", sources)
+        self.assertIn("STAGE = 'stage2'", sources)
+
 
 if __name__ == "__main__":
     unittest.main()
