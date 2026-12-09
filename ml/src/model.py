@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import tempfile
 from typing import Any, Dict, Sequence
 
 import numpy as np
@@ -145,6 +146,7 @@ def build_vsl_temporal_model(
     dropout_rate: float = 0.28,
     l2_weight: float = 1e-4,
     backbone: str = "tcn_bigru",
+    batch_size: int | None = None,
 ) -> Any:
     """Build compact TFLite-BUILTIN temporal classifier (`tcn_bigru`, `tcn_only`, `bigru_only`)."""
     if backbone not in SUPPORTED_BACKBONES:
@@ -154,12 +156,13 @@ def build_vsl_temporal_model(
     from tensorflow.keras import layers, regularizers
 
     reg = regularizers.l2(l2_weight) if l2_weight > 0.0 else None
-    inp = layers.Input(shape=(steps, features), name="frames_in")
+    inp = layers.Input(shape=(steps, features), batch_size=batch_size, name="frames_in")
 
     # Frame-wise projection & channel-wise SpatialDropout1D to resist noisy dim-light joints
     x = layers.Dense(128, activation="gelu", kernel_regularizer=reg, name="spatial_proj")(inp)
     x = layers.LayerNormalization(epsilon=1e-5, name="spatial_ln")(x)
-    x = layers.SpatialDropout1D(min(0.45, dropout_rate * 0.7), name="spatial_drop")(x)
+    if dropout_rate > 0.0:
+        x = layers.SpatialDropout1D(min(0.45, dropout_rate * 0.7), name="spatial_drop")(x)
 
     if backbone in ("tcn_bigru", "tcn_only"):
         for idx, dilation in enumerate((1, 2, 4), start=1):
@@ -174,7 +177,8 @@ def build_vsl_temporal_model(
                 name=f"tcn_conv_{idx}a",
             )(x)
             h = layers.LayerNormalization(epsilon=1e-5, name=f"tcn_ln_{idx}")(h)
-            h = layers.SpatialDropout1D(min(0.45, dropout_rate * 0.8), name=f"tcn_sdrop_{idx}")(h)
+            if dropout_rate > 0.0:
+                h = layers.SpatialDropout1D(min(0.45, dropout_rate * 0.8), name=f"tcn_sdrop_{idx}")(h)
             h = layers.Conv1D(
                 128,
                 kernel_size=3,
@@ -186,10 +190,13 @@ def build_vsl_temporal_model(
             x = layers.Add(name=f"tcn_res_{idx}")([res, h])
 
     if backbone in ("tcn_bigru", "bigru_only"):
+        # Keep dropout outside GRU so Keras 3 does not create SeedGenerator/AssignVariableOp inside GRUCell.
+        if dropout_rate > 0.0:
+            x = layers.SpatialDropout1D(min(0.35, dropout_rate * 0.5), name="pre_bigru_drop")(x)
         # Unrolling fixed 30 steps avoids TensorList ops so TFLite uses 100% BUILTINS.
         units = 96 if backbone == "bigru_only" else 64
         x = layers.Bidirectional(
-            layers.GRU(units, return_sequences=True, unroll=True, dropout=dropout_rate * 0.5),
+            layers.GRU(units, return_sequences=True, unroll=True, dropout=0.0, recurrent_dropout=0.0),
             name="temporal_bigru",
         )(x)
         x = layers.LayerNormalization(epsilon=1e-5, name="bigru_ln")(x)
@@ -199,10 +206,72 @@ def build_vsl_temporal_model(
     pooled = layers.Concatenate(name="pool_concat")([avg_pool, max_pool])
 
     head = layers.Dense(96, activation="gelu", kernel_regularizer=reg, name="head_dense")(pooled)
-    head = layers.Dropout(dropout_rate)(head)
+    if dropout_rate > 0.0:
+        head = layers.Dropout(dropout_rate, name="head_drop")(head)
     logits = layers.Dense(num_classes, name="logits")(head)
 
     return tf.keras.Model(inputs=inp, outputs=logits, name=f"handtalk_vsl_hcm_{backbone}")
+
+
+def _infer_backbone_from_model(model: Any) -> str:
+    name = str(getattr(model, "name", ""))
+    for bb in SUPPORTED_BACKBONES:
+        if name.endswith(bb):
+            return bb
+    layer_names = {l.name for l in getattr(model, "layers", [])}
+    has_tcn = "tcn_conv_1a" in layer_names
+    has_bigru = "temporal_bigru" in layer_names
+    if has_tcn and has_bigru:
+        return "tcn_bigru"
+    if has_tcn:
+        return "tcn_only"
+    if has_bigru:
+        return "bigru_only"
+    raise ValueError(f"Cannot infer backbone from model layers: {sorted(layer_names)}")
+
+
+def build_stateless_calibrated_inference_model(
+    model: Any,
+    temperature: float = 1.0,
+    active_class_indices: Sequence[int] | None = None,
+    steps: int = WINDOW_STEPS,
+    features: int = FEATURE_DIM,
+    backbone: str | None = None,
+    batch_size: int | None = 1,
+) -> Any:
+    """Clone weights into a zero-dropout stateless model with temperature & mask folded into logits."""
+    num_classes = int(model.output_shape[-1])
+    bb = backbone or _infer_backbone_from_model(model)
+    inf_model = build_vsl_temporal_model(
+        num_classes=num_classes,
+        steps=steps,
+        features=features,
+        dropout_rate=0.0,
+        l2_weight=0.0,
+        backbone=bb,
+        batch_size=batch_size,
+    )
+
+    src_layers = {layer.name: layer for layer in model.layers}
+    for dst_layer in inf_model.layers:
+        src_layer = src_layers.get(dst_layer.name)
+        if src_layer is not None and dst_layer.weights:
+            dst_layer.set_weights(src_layer.get_weights())
+
+    if active_class_indices is not None:
+        mask = np.zeros(num_classes, dtype=np.float32)
+        mask[list(active_class_indices)] = 1.0
+        bias_floor = ((1.0 - mask) * -1e4).astype(np.float32)
+    else:
+        bias_floor = np.zeros(num_classes, dtype=np.float32)
+
+    inv_t = np.float32(1.0 / max(float(temperature), 1e-4))
+    logits_layer = inf_model.get_layer("logits")
+    w, b = logits_layer.get_weights()
+    w_cal = (np.asarray(w, dtype=np.float32) * inv_t).astype(np.float32)
+    b_cal = (np.asarray(b, dtype=np.float32) * inv_t + bias_floor).astype(np.float32)
+    logits_layer.set_weights([w_cal, b_cal])
+    return inf_model
 
 
 def export_model_to_tflite(
@@ -212,51 +281,58 @@ def export_model_to_tflite(
     active_class_indices: Sequence[int] | None = None,
     steps: int = WINDOW_STEPS,
     features: int = FEATURE_DIM,
+    backbone: str | None = None,
 ) -> Path:
-    """Export calibrated logits model to `model.tflite` using TFLite BUILTINS when possible."""
+    """Export calibrated stateless model to `model.tflite` using TFLite BUILTINS when possible."""
     import tensorflow as tf
 
     out_path = Path(out_tflite_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
-    num_classes = int(model.output_shape[-1])
-    if active_class_indices is not None:
-        mask = np.zeros(num_classes, dtype=np.float32)
-        mask[list(active_class_indices)] = 1.0
-        bias_floor = ((1.0 - mask) * -1e4).astype(np.float32)
-    else:
-        bias_floor = np.zeros(num_classes, dtype=np.float32)
-
-    inv_t = np.float32(1.0 / max(float(temperature), 1e-4))
-
-    @tf.function(
-        input_signature=[
-            tf.TensorSpec(shape=[1, steps, features], dtype=tf.float32, name="frames_in")
-        ]
+    inf_model = build_stateless_calibrated_inference_model(
+        model=model,
+        temperature=temperature,
+        active_class_indices=active_class_indices,
+        steps=steps,
+        features=features,
+        backbone=backbone,
+        batch_size=1,
     )
-    def serving_fn(frames_in: tf.Tensor) -> tf.Tensor:
-        raw_logits = model(frames_in, training=False)
-        calibrated = raw_logits * inv_t + tf.constant(bias_floor[None, :], dtype=tf.float32)
-        return calibrated
 
-    concrete = serving_fn.get_concrete_function()
-    converter = tf.lite.TFLiteConverter.from_concrete_functions([concrete], serving_fn)
-    converter.optimizations = [tf.lite.Optimize.DEFAULT]
-    converter.target_spec.supported_ops = [tf.lite.OpsSet.TFLITE_BUILTINS]
+    def _convert_with_ops(ops_set: Sequence[Any]) -> bytes:
+        last_err: Exception | None = None
+        try:
+            conv = tf.lite.TFLiteConverter.from_keras_model(inf_model)
+            conv.optimizations = [tf.lite.Optimize.DEFAULT]
+            conv.target_spec.supported_ops = list(ops_set)
+            return conv.convert()
+        except Exception as err:
+            last_err = err
+
+        if hasattr(inf_model, "export"):
+            with tempfile.TemporaryDirectory() as tmp_dir:
+                saved_dir = Path(tmp_dir) / "saved_inf"
+                inf_model.export(str(saved_dir))
+                conv = tf.lite.TFLiteConverter.from_saved_model(str(saved_dir))
+                conv.optimizations = [tf.lite.Optimize.DEFAULT]
+                conv.target_spec.supported_ops = list(ops_set)
+                return conv.convert()
+        assert last_err is not None
+        raise last_err
 
     try:
-        tflite_bytes = converter.convert()
+        tflite_bytes = _convert_with_ops([tf.lite.OpsSet.TFLITE_BUILTINS])
     except Exception as exc:
         print(
             f"[WARN] TFLITE_BUILTINS convert failed ({exc}); falling back to SELECT_TF_OPS (may require Flex delegate on Android)."
         )
-        converter.target_spec.supported_ops = [
-            tf.lite.OpsSet.TFLITE_BUILTINS,
-            tf.lite.OpsSet.SELECT_TF_OPS,
-        ]
-        tflite_bytes = converter.convert()
+        tflite_bytes = _convert_with_ops(
+            [tf.lite.OpsSet.TFLITE_BUILTINS, tf.lite.OpsSet.SELECT_TF_OPS]
+        )
 
     out_path.write_bytes(tflite_bytes)
+    probe = np.zeros((steps, features), dtype=np.float32)
+    run_tflite_logits(out_path, probe)
     return out_path
 
 

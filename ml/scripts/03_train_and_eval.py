@@ -572,6 +572,7 @@ def _train_single_backbone(
         active_class_indices=active_idx,
         steps=int(cfg["steps"]),
         features=int(cfg["features"]),
+        backbone=backbone,
     )
     latency = _measure_tflite_latency(tflite_path, X_test[0])
 

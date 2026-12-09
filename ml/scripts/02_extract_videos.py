@@ -150,12 +150,16 @@ def _extract_single_video(
     if not np.isfinite(fps) or fps <= 1.0 or fps > 120.0:
         fps = 30.0
 
+    raw_total = float(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0.0)
+    sample_stride = max(1, int(raw_total // 45)) if np.isfinite(raw_total) and raw_total > 48 else 1
+
     tracker = PrimarySignerTracker(tracker_cfg)
     selections = []
     valid_hand_frames = 0
     valid_pose_frames = 0
     luma_values: List[float] = []
     blur_values: List[float] = []
+    total_non_flash = 0
 
     try:
         while True:
@@ -163,6 +167,10 @@ def _extract_single_video(
             if not ok:
                 break
             if is_solid_flash_frame(bgr):
+                continue
+            cur_idx = total_non_flash
+            total_non_flash += 1
+            if cur_idx % sample_stride != 0:
                 continue
 
             gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
@@ -225,7 +233,7 @@ def _extract_single_video(
     pose_rate = valid_pose_frames / len(selections)
     mean_luma = float(np.mean(luma_values)) if luma_values else 0.0
     mean_blur = float(np.mean(blur_values)) if blur_values else 0.0
-    duration_sec = float(len(selections) / fps)
+    duration_sec = float(total_non_flash / fps)
     return seq, float(hand_rate), float(pose_rate), mean_luma, mean_blur, duration_sec
 
 

@@ -622,6 +622,80 @@ class MlPipelineTests(unittest.TestCase):
         self.assertIn('getattr(lm, "visibility", None) is None', extract_src)
         self.assertIn('getattr(lm, "visibility", None) is None', predict_src)
 
+    def test_stateless_tflite_weight_folding_and_gru_no_seed_generator(self) -> None:
+        from unittest import mock
+        import numpy as np
+        import ml.src.model as model_mod
+
+        rng = np.random.default_rng(7)
+        w_orig = rng.normal(0.0, 0.5, size=(4, 6)).astype(np.float32)
+        b_orig = rng.normal(0.0, 0.2, size=(6,)).astype(np.float32)
+        gru_w = [rng.normal(0.0, 0.1, size=(4, 4)).astype(np.float32)]
+
+        class _FakeLayer:
+            def __init__(self, name: str, weights: list[np.ndarray]) -> None:
+                self.name = name
+                self.weights = list(weights)
+
+            def get_weights(self) -> list[np.ndarray]:
+                return [w.copy() for w in self.weights]
+
+            def set_weights(self, new_w: list[np.ndarray]) -> None:
+                self.weights = [np.asarray(w, dtype=np.float32).copy() for w in new_w]
+
+        class _FakeModel:
+            def __init__(self, layers_list: list[_FakeLayer], name: str = "handtalk_vsl_hcm_tcn_bigru") -> None:
+                self.layers = layers_list
+                self.name = name
+                self.output_shape = (None, 6)
+
+            def get_layer(self, layer_name: str) -> _FakeLayer:
+                return next(l for l in self.layers if l.name == layer_name)
+
+        src_model = _FakeModel(
+            [
+                _FakeLayer("tcn_conv_1a", []),
+                _FakeLayer("temporal_bigru", gru_w),
+                _FakeLayer("logits", [w_orig, b_orig]),
+            ]
+        )
+        dst_model = _FakeModel(
+            [
+                _FakeLayer("tcn_conv_1a", []),
+                _FakeLayer("temporal_bigru", [np.zeros((4, 4), dtype=np.float32)]),
+                _FakeLayer("logits", [np.zeros_like(w_orig), np.zeros_like(b_orig)]),
+            ]
+        )
+
+        with mock.patch.object(model_mod, "build_vsl_temporal_model", return_value=dst_model) as build_spy:
+            inf_m = model_mod.build_stateless_calibrated_inference_model(
+                src_model,
+                temperature=2.0,
+                active_class_indices=[0, 2, 5],
+            )
+            build_spy.assert_called_once()
+            self.assertEqual(build_spy.call_args.kwargs["dropout_rate"], 0.0)
+            self.assertEqual(build_spy.call_args.kwargs["batch_size"], 1)
+
+        np.testing.assert_allclose(inf_m.get_layer("temporal_bigru").get_weights()[0], gru_w[0], atol=1e-6)
+        w_cal, b_cal = inf_m.get_layer("logits").get_weights()
+        hidden = rng.normal(0.0, 1.0, size=(3, 4)).astype(np.float32)
+        expected_raw = hidden @ w_orig + b_orig
+        expected_cal = expected_raw / 2.0
+        for inactive_idx in (1, 3, 4):
+            expected_cal[:, inactive_idx] -= 1e4
+        actual_cal = hidden @ w_cal + b_cal
+        np.testing.assert_allclose(actual_cal, expected_cal, atol=1e-4)
+
+        model_src = (Path(__file__).resolve().parents[1] / "src/model.py").read_text(encoding="utf-8")
+        self.assertIn("dropout=0.0, recurrent_dropout=0.0", model_src)
+        self.assertIn("build_stateless_calibrated_inference_model", model_src)
+        extract_src = (Path(__file__).resolve().parents[1] / "scripts/02_extract_videos.py").read_text(encoding="utf-8")
+        self.assertIn("sample_stride", extract_src)
+        nb_src = (Path(__file__).resolve().parents[1] / "notebooks/HandTalk_VSL_HCM_Kaggle_Train.ipynb").read_text(encoding="utf-8")
+        self.assertIn("TFLite 3/3 backbones OK", nb_src)
+        self.assertIn("FORCE_REEXTRACT", nb_src)
+
 
 if __name__ == "__main__":
     unittest.main()
