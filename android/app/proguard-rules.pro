@@ -12,3 +12,41 @@
 -keep class com.facebook.react.turbomodule.** { *; }
 
 # Add any project specific keep options here:
+
+# HandTalk native recognizer, ViewManager & React Native bridges
+-keep class com.nguoicam.app.** { *; }
+-keepclassmembers class * {
+    @com.facebook.react.bridge.ReactMethod <methods>;
+    @com.facebook.react.uimanager.annotations.ReactProp <methods>;
+}
+
+# MediaPipe Tasks Vision & JNI
+-keep class com.google.mediapipe.** { *; }
+-dontwarn com.google.mediapipe.**
+
+# Flogger (required by MediaPipe Graph.<clinit> FluentLogger.forEnclosingClass)
+-keepattributes SourceFile,LineNumberTable
+-keep class com.google.common.flogger.** { *; }
+-keepnames class com.google.common.flogger.**
+-dontwarn com.google.common.flogger.**
+-dontwarn com.google.errorprone.annotations.**
+-dontwarn javax.annotation.**
+
+# Google AI Edge LiteRT (TensorFlow Lite Interpreter & JNI)
+-keep class org.tensorflow.lite.** { *; }
+-dontwarn org.tensorflow.lite.**
+
+# AutoValue & Protobuf javalite (MediaPipe containers)
+-keep class com.google.protobuf.** { *; }
+-dontwarn com.google.protobuf.**
+-keep @com.google.auto.value.AutoValue class * { *; }
+-keep class com.google.auto.value.** { *; }
+
+# Guava & ListenableFuture for CameraX/MediaPipe
+-keep class com.google.common.util.concurrent.ListenableFuture { *; }
+-dontwarn com.google.common.util.concurrent.**
+-dontwarn org.codehaus.mojo.animal_sniffer.**
+
+# CameraX config providers
+-keep class androidx.camera.** { *; }
+-keepclassmembers class * implements androidx.camera.core.CameraXConfig$Provider { *; }

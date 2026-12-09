@@ -43,16 +43,21 @@ export interface CameraSentenceFlowCallbacks {
 
 export interface TickOptions {
   autoFinishModifier?: SentenceModifier;
+  /** Opens bottom completed-words summary sheet when user lowers hands, even for free word combinations, without forcing immediate auto-speech. */
+  pauseOnHandDown?: boolean;
 }
 
 export interface CameraSentenceFlow {
   getSnapshot(): CameraSentenceSnapshot;
   startCapture(nowMs: number): CameraSentenceSnapshot;
+  resumeCapture(nowMs: number): CameraSentenceSnapshot;
   handleEvent(event: RecognizerEvent, nowMs: number): CameraSentenceSnapshot;
   removeWordAt(index: number): CameraSentenceSnapshot;
   dropLastWord(): CameraSentenceSnapshot;
   finishCapture(modifier: SentenceModifier, nowMs: number): CameraSentenceSnapshot;
+  stopCapture(): CameraSentenceSnapshot;
   commitReviewNow(nowMs: number): CameraSentenceSnapshot;
+  commitFreeText(text: string, nowMs: number): CameraSentenceSnapshot;
   cancelReview(): CameraSentenceSnapshot;
   tick(nowMs: number, options?: TickOptions): CameraSentenceSnapshot;
   correctLastSentence(nowMs: number): boolean;
@@ -114,6 +119,20 @@ export function createCameraSentenceFlow(
         reviewDeadlineMs: null,
         notice: null,
         handPresent: snapshot.handPresent,
+        handMissingSinceMs: snapshot.handPresent ? null : nowMs,
+      };
+      return snapshot;
+    },
+
+    resumeCapture(nowMs: number) {
+      snapshot = {
+        ...snapshot,
+        phase: 'capturing',
+        experimentalWord: null,
+        pendingSentence: null,
+        reviewDeadlineMs: null,
+        notice: null,
+        lastLockedAtMs: null,
         handMissingSinceMs: snapshot.handPresent ? null : nowMs,
       };
       return snapshot;
@@ -234,11 +253,44 @@ export function createCameraSentenceFlow(
       return snapshot;
     },
 
+    stopCapture() {
+      snapshot = {
+        ...snapshot,
+        phase: 'idle',
+        composingWords: [],
+        experimentalWord: null,
+        pendingSentence: null,
+        reviewDeadlineMs: null,
+        lastLockedAtMs: null,
+        handMissingSinceMs: null,
+        notice: null,
+      };
+      return snapshot;
+    },
+
     commitReviewNow(nowMs: number) {
       if (snapshot.phase !== 'reviewing' || !snapshot.pendingSentence) {
         return snapshot;
       }
       commitPending(nowMs);
+      return snapshot;
+    },
+
+    commitFreeText(text: string, nowMs: number) {
+      const trimmed = text.trim();
+      if (!trimmed) return snapshot;
+      const words = snapshot.composingWords.map((w) => w.word);
+      callbacks.onSpeak?.(trimmed);
+      callbacks.onRecordHistory?.({ text: trimmed, words, tMs: nowMs });
+      snapshot = {
+        ...snapshot,
+        phase: 'committed',
+        committedSentence: trimmed,
+        pendingSentence: null,
+        reviewDeadlineMs: null,
+        lastCommittedAtMs: nowMs,
+        notice: null,
+      };
       return snapshot;
     },
 
@@ -258,6 +310,29 @@ export function createCameraSentenceFlow(
     },
 
     tick(nowMs: number, options?: TickOptions) {
+      if (
+        snapshot.phase === 'capturing' &&
+        options?.pauseOnHandDown &&
+        snapshot.composingWords.length > 0 &&
+        !snapshot.handPresent &&
+        snapshot.handMissingSinceMs !== null &&
+        nowMs - snapshot.handMissingSinceMs >= AUTO_FINISH_HAND_DOWN_MS
+      ) {
+        const mod = options.autoFinishModifier ?? 'none';
+        const built = buildSentence(
+          snapshot.composingWords.map((item) => item.word),
+          mod
+        );
+        snapshot = {
+          ...snapshot,
+          phase: built ? 'reviewing' : 'unmatched_review',
+          pendingSentence: built ? built.text : null,
+          reviewDeadlineMs: null,
+          notice: null,
+        };
+        return snapshot;
+      }
+
       if (
         snapshot.phase === 'capturing' &&
         options?.autoFinishModifier !== undefined &&

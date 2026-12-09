@@ -221,6 +221,42 @@ describe('4. Engine-side WordLockDecoder & Golden parity', () => {
     assert.equal(evts[0]?.type, 'unclear');
   });
 
+  it('keeps an active hold steady through minor confidence dips and <240ms flickers via hysteresis', () => {
+    const decoder = new WordLockDecoder({
+      threshold: 0.8,
+      margin: 0.2,
+      minHoldMs: 500,
+      cooldownMs: 700,
+      holdGraceMs: 240,
+    });
+
+    // Entry at t=0 requires full threshold (0.85 >= 0.8, margin 0.75 >= 0.2)
+    let evts = decoder.stepProbabilities(makeProbs(1, 0.85, 2, 0.1), 0);
+    assert.equal(evts[0]?.type, 'candidate');
+
+    // Dip to 0.65 vs 0.20 at t=180 -> still satisfies maintain hysteresis without losing hold
+    evts = decoder.stepProbabilities(makeProbs(1, 0.65, 2, 0.2), 180);
+    assert.equal(evts[0]?.type, 'candidate');
+    if (evts[0]?.type === 'candidate') {
+      assert.equal(evts[0].word, 'xin_chao');
+    }
+
+    // Brief 110ms drop to 'none' at t=290 (< 240ms since lastStrongMs=180) -> keeps candidate active
+    const noneProbs = new Array(WORD_IDS.length + 1).fill(0);
+    noneProbs[0] = 1;
+    evts = decoder.stepProbabilities(noneProbs, 290);
+    assert.equal(evts[0]?.type, 'candidate');
+
+    // Recover at t=400 and complete 500ms hold at t=520 -> locks xin_chao cleanly!
+    evts = decoder.stepProbabilities(makeProbs(1, 0.68, 2, 0.15), 400);
+    assert.equal(evts[0]?.type, 'candidate');
+    evts = decoder.stepProbabilities(makeProbs(1, 0.72, 2, 0.12), 520);
+    assert.equal(evts[0]?.type, 'locked');
+    if (evts[0]?.type === 'locked') {
+      assert.equal(evts[0].word, 'xin_chao');
+    }
+  });
+
   it('verifies 100% golden argmax parity across >= 20 samples and MediaPipeLiteRtEngine info', async () => {
     const labels = JSON.parse(
       fs.readFileSync(path.join(ROOT_DIR, 'docs/spec/recognizer-bundle/labels.json'), 'utf8')
@@ -321,6 +357,77 @@ describe('4. Engine-side WordLockDecoder & Golden parity', () => {
     unsub();
 
     assert.ok(events.some((e) => e.type === 'locked' && e.word === 'xin_chao'));
+  });
+
+  it('prevents re-locking the same held sign until returning to none, switching words, or >=280ms hand drop', async () => {
+    const labels = JSON.parse(
+      fs.readFileSync(path.join(ROOT_DIR, 'docs/spec/recognizer-bundle/labels.json'), 'utf8')
+    ) as string[];
+    const meta = JSON.parse(
+      fs.readFileSync(path.join(ROOT_DIR, 'docs/spec/recognizer-bundle/meta.example.json'), 'utf8')
+    ) as RecognizerBundleMeta;
+
+    let emitFrame: ((logits: number[], tMs: number, fps: number, handPresent: boolean) => void) | undefined;
+    const engine = new MediaPipeLiteRtEngine({
+      labels,
+      meta,
+      driver: {
+        async startCameraAndModel(opts) {
+          emitFrame = opts.onFrameLogits;
+        },
+        async stop() {},
+      },
+    });
+
+    const events: RecognizerEvent[] = [];
+    const unsub = engine.subscribe((e) => events.push(e));
+    await engine.start({ facing: 'front' });
+
+    const logitsFor = (idx: number): number[] => {
+      const a = new Array(21).fill(-5);
+      a[idx] = 5;
+      return a;
+    };
+
+    // Hold xin_chao -> locks once at 650ms
+    emitFrame?.(logitsFor(1), 100, 30, true);
+    emitFrame?.(logitsFor(1), 650, 30, true);
+    // Continue holding well past cooldownMs (700ms) -> must not re-lock or spam unclear
+    emitFrame?.(logitsFor(1), 1500, 30, true);
+    emitFrame?.(logitsFor(1), 2200, 30, true);
+    // Brief <280ms hand flicker (100ms) -> must not reset lastLockedWord
+    emitFrame?.(logitsFor(0), 2300, 30, false);
+    emitFrame?.(logitsFor(1), 2400, 30, true);
+    emitFrame?.(logitsFor(1), 3200, 30, true);
+
+    assert.deepEqual(
+      events.filter((e) => e.type === 'locked').map((e) => (e.type === 'locked' ? e.word : null)),
+      ['xin_chao']
+    );
+    assert.equal(events.some((e) => e.type === 'unclear'), false);
+
+    // Return to none -> clears anti-repeat lock, so xin_chao can lock again
+    emitFrame?.(logitsFor(0), 3300, 30, true);
+    emitFrame?.(logitsFor(1), 4000, 30, true);
+    emitFrame?.(logitsFor(1), 4600, 30, true);
+
+    // Switch directly to cam_on (idx 2, enabled) -> locks cam_on
+    emitFrame?.(logitsFor(2), 5400, 30, true);
+    emitFrame?.(logitsFor(2), 6000, 30, true);
+
+    // Extended >=280ms hand drop (300ms) resets decoder so cam_on can be signed again
+    emitFrame?.(logitsFor(0), 6100, 30, false);
+    emitFrame?.(logitsFor(0), 6400, 30, false);
+    emitFrame?.(logitsFor(2), 6800, 30, true);
+    emitFrame?.(logitsFor(2), 7400, 30, true);
+
+    await engine.stop();
+    unsub();
+
+    assert.deepEqual(
+      events.filter((e) => e.type === 'locked').map((e) => (e.type === 'locked' ? e.word : null)),
+      ['xin_chao', 'xin_chao', 'cam_on', 'cam_on']
+    );
   });
 });
 

@@ -39,6 +39,7 @@ export class MediaPipeLiteRtEngine implements RecognizerEngine {
   private readonly driver: NativeMediaPipeLiteRtDriver;
   private readonly decoder: WordLockDecoder;
   private state: RecognizerState = 'idle';
+  private handMissingSinceMs: number | null = null;
 
   constructor(config: MediaPipeLiteRtEngineConfig) {
     const check = validateBundleMetadata(config.labels, config.meta);
@@ -60,6 +61,7 @@ export class MediaPipeLiteRtEngine implements RecognizerEngine {
 
   public async start(opts: { facing: 'front' | 'back' }): Promise<void> {
     this.decoder.reset();
+    this.handMissingSinceMs = null;
     this.emitState('starting');
     try {
       await this.driver.startCameraAndModel({
@@ -68,9 +70,14 @@ export class MediaPipeLiteRtEngine implements RecognizerEngine {
         onFrameLogits: (logits, tMs, fps, handPresent) => {
           this.dispatch({ type: 'hand', present: handPresent, fps });
           if (!handPresent) {
-            this.decoder.reset();
+            if (this.handMissingSinceMs === null) {
+              this.handMissingSinceMs = tMs;
+            } else if (tMs - this.handMissingSinceMs >= 280) {
+              this.decoder.reset();
+            }
             return;
           }
+          this.handMissingSinceMs = null;
           const events = this.decoder.stepLogits(logits, tMs);
           for (const evt of events) {
             this.dispatch(evt);
@@ -92,6 +99,7 @@ export class MediaPipeLiteRtEngine implements RecognizerEngine {
 
   public async stop(): Promise<void> {
     await this.driver.stop();
+    this.handMissingSinceMs = null;
     this.decoder.reset();
     this.dispatch({ type: 'hand', present: false, fps: 0 });
     this.emitState('idle');

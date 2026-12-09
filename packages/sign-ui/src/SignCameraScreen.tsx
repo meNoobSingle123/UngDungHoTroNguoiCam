@@ -1,5 +1,13 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View, type ViewStyle } from 'react-native';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Animated,
+  Easing,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  type ViewStyle,
+} from 'react-native';
 import type { RecognizerEngine, SignCameraViewProps } from '@sign/recognizer-contract';
 import {
   EXPERIMENTAL_WORD_LABEL,
@@ -89,15 +97,15 @@ export function SignCameraScreen({
     };
   }, [engine, active, facing]);
 
-  /** User-friendly status label */
+  /** User-friendly status label without raw numeric FPS clutter */
   const statusLabel =
     snapshot.state === 'error'
-      ? 'Lỗi camera / nhận diện'
+      ? 'Chưa bật camera'
       : !active
-        ? facingLabel ?? 'Sẵn sàng · Đưa tay vào khung'
+        ? facingLabel ?? 'Sẵn sàng'
         : snapshot.handPresent
-          ? `Đang nhận · ${snapshot.fps} FPS`
-          : 'Chờ tay vào khung hình';
+          ? 'Đang nhận ký hiệu'
+          : 'Đưa tay vào khung';
 
   /** State indicator dot color */
   const stateDotColor =
@@ -124,9 +132,37 @@ export function SignCameraScreen({
       ? '#4ADE80'
       : 'rgba(255, 255, 255, 0.55)';
 
-  const confidencePercent = snapshot.candidate
-    ? Math.max(0, Math.min(100, Math.round(snapshot.candidate.p * 100)))
-    : 0;
+  const holdProgressAnim = useRef(new Animated.Value(0)).current;
+  const activeHoldWordRef = useRef<string | null>(null);
+  const candidateWord = snapshot.candidate?.word ?? null;
+
+  useEffect(() => {
+    if (!candidateWord) {
+      activeHoldWordRef.current = null;
+      holdProgressAnim.stopAnimation();
+      holdProgressAnim.setValue(0);
+      return;
+    }
+    if (activeHoldWordRef.current !== candidateWord) {
+      activeHoldWordRef.current = candidateWord;
+      holdProgressAnim.stopAnimation();
+      holdProgressAnim.setValue(0.12);
+      Animated.timing(holdProgressAnim, {
+        toValue: 1,
+        duration: 500,
+        easing: Easing.linear,
+        useNativeDriver: false,
+      }).start();
+    }
+    return () => {
+      holdProgressAnim.stopAnimation();
+    };
+  }, [candidateWord, holdProgressAnim]);
+
+  const holdWidthInterpolate = holdProgressAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: ['8%', '100%'],
+  });
 
   return (
     <View
@@ -243,16 +279,17 @@ export function SignCameraScreen({
             >
               <View style={styles.candidateHeaderRow}>
                 <Text style={[styles.candidateText, highContrast && { color: '#FFD600' }]}>
-                  Gợi ý: {getWordDisplayText(snapshot.candidate.word)} ({confidencePercent}%)
+                  Đang giữ: {getWordDisplayText(snapshot.candidate.word)}
                   {snapshot.candidate.isExperimental ? ` · ${EXPERIMENTAL_WORD_LABEL}` : ''}
                 </Text>
               </View>
               <View style={styles.confidenceTrack}>
-                <View
+                <Animated.View
+                  testID="candidate-progress-fill"
                   style={[
                     styles.confidenceFill,
                     {
-                      width: `${Math.max(8, confidencePercent)}%`,
+                      width: holdWidthInterpolate,
                       backgroundColor: highContrast ? '#FFD600' : '#60A5FA',
                     },
                   ]}

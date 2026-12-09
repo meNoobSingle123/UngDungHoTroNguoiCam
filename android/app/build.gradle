@@ -129,6 +129,7 @@ android {
     }
     androidResources {
         ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:!CVS:!thumbs.db:!picasa.ini:!*~'
+        noCompress += ["tflite", "task"]
     }
 }
 
@@ -179,4 +180,15 @@ dependencies {
     } else {
         implementation jscFlavor
     }
+
+    // CameraX (cùng phiên bản 1.6.0 với expo-camera để không lệch dependency)
+    def cameraXVersion = "1.6.0"
+    implementation("androidx.camera:camera-core:${cameraXVersion}")
+    implementation("androidx.camera:camera-camera2:${cameraXVersion}")
+    implementation("androidx.camera:camera-lifecycle:${cameraXVersion}")
+    implementation("androidx.camera:camera-view:${cameraXVersion}")
+
+    // MediaPipe Tasks Vision (0.10.x đồng bộ pipeline Kaggle) & Google AI Edge LiteRT
+    implementation("com.google.mediapipe:tasks-vision:0.10.35")
+    implementation("com.google.ai.edge.litert:litert:1.4.2")
 }

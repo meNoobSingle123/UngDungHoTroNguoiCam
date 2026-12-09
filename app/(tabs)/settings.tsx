@@ -24,6 +24,7 @@ import {
   checkCameraAndMicPermissions,
   openSystemAppSettings,
   requestCameraPermission,
+  requestMicrophonePermission,
   type PermissionPairStatus,
 } from '../../src/features/camera/cameraPermissions.ts';
 import { OnboardingModal } from '../../src/features/onboarding/OnboardingModal.tsx';
@@ -165,10 +166,10 @@ export default function SettingsTab(): React.ReactElement {
           </View>
         ) : null}
 
-        {/* Mục 1: Hiển thị & Dễ nhìn (Ưu tiên hàng đầu cho người khiếm thính đọc chữ) */}
+        {/* Hiển thị & Dễ nhìn */}
         <View style={styles.groupWrapper}>
           <AppText variant="caption" weight="600" color={theme.colors.textMuted} style={styles.groupLabel}>
-            1. HIỂN THỊ & DỄ NHÌN
+            HIỂN THỊ & DỄ NHÌN
           </AppText>
 
           <View style={[styles.card, cardSurfaceStyle]}>
@@ -319,10 +320,10 @@ export default function SettingsTab(): React.ReactElement {
           </View>
         </View>
 
-        {/* Mục 2: Giọng đọc tiếng Việt (Gom kiểm tra giọng, giới tính, tốc độ, nghe thử) */}
+        {/* Giọng đọc tiếng Việt */}
         <View style={styles.groupWrapper}>
           <AppText variant="caption" weight="600" color={theme.colors.textMuted} style={styles.groupLabel}>
-            2. GIỌNG ĐỌC TIẾNG VIỆT (OFFLINE)
+            GIỌNG ĐỌC TIẾNG VIỆT (OFFLINE)
           </AppText>
 
           <View style={[styles.card, cardSurfaceStyle]}>
@@ -522,10 +523,10 @@ export default function SettingsTab(): React.ReactElement {
           </View>
         </View>
 
-        {/* Mục 3: Khẩn cấp (SOS) — Gom nút SOS, Thông tin khẩn cấp và Miễn trừ 113/115 vào cùng chỗ */}
+        {/* Khẩn cấp (SOS) */}
         <View style={styles.groupWrapper}>
           <AppText variant="caption" weight="600" color={theme.colors.textMuted} style={styles.groupLabel}>
-            3. KHẨN CẤP (SOS)
+            KHẨN CẤP (SOS)
           </AppText>
 
           <View style={[styles.card, cardSurfaceStyle]}>
@@ -590,10 +591,10 @@ export default function SettingsTab(): React.ReactElement {
           </View>
         </View>
 
-        {/* Mục 4: Dữ liệu & Hướng dẫn trên máy */}
+        {/* Dữ liệu & Hướng dẫn */}
         <View style={styles.groupWrapper}>
           <AppText variant="caption" weight="600" color={theme.colors.textMuted} style={styles.groupLabel}>
-            4. DỮ LIỆU & HƯỚNG DẪN
+            DỮ LIỆU & HƯỚNG DẪN
           </AppText>
 
           <View style={[styles.card, cardSurfaceStyle]}>
@@ -715,37 +716,51 @@ export default function SettingsTab(): React.ReactElement {
                   </AppText>
                 </View>
 
-                {permissionState !== 'granted' ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={
-                      permissionState === 'never_ask_again'
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    permissionState === 'granted'
+                      ? 'Thay đổi quyền Camera trong Cài đặt'
+                      : permissionState === 'never_ask_again'
                         ? VI_STRINGS.settings.permOpenSettingsBtn
                         : VI_STRINGS.settings.permGrantBtn
+                  }
+                  testID="settings-camera-perm-btn"
+                  hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
+                  onPress={() => {
+                    hapticLight();
+                    if (permissionState === 'granted' || permissionState === 'never_ask_again') {
+                      void openSystemAppSettings();
+                    } else {
+                      void requestCameraPermission().then(() => refreshDevicePermissions());
                     }
-                    testID="settings-camera-perm-btn"
-                    onPress={() => {
-                      hapticLight();
-                      if (permissionState === 'never_ask_again') {
-                        void openSystemAppSettings();
-                      } else {
-                        void requestCameraPermission().then(() => refreshDevicePermissions());
-                      }
-                    }}
-                    style={[
-                      styles.permActionBtn,
-                      {
-                        backgroundColor: theme.colors.primary,
-                      },
-                    ]}
+                  }}
+                  style={[
+                    styles.permActionBtn,
+                    {
+                      backgroundColor:
+                        permissionState === 'granted'
+                          ? highContrast
+                            ? theme.colors.bg
+                            : '#E2E8F0'
+                          : theme.colors.primary,
+                      borderColor: highContrast ? theme.colors.border : 'transparent',
+                      borderWidth: highContrast ? 1 : 0,
+                    },
+                  ]}
+                >
+                  <AppText
+                    variant="caption"
+                    weight="700"
+                    color={permissionState === 'granted' ? theme.colors.text : theme.colors.onPrimary}
                   >
-                    <AppText variant="caption" weight="700" color={theme.colors.onPrimary}>
-                      {permissionState === 'never_ask_again'
+                    {permissionState === 'granted'
+                      ? 'Thay đổi'
+                      : permissionState === 'never_ask_again'
                         ? VI_STRINGS.settings.permOpenSettingsBtn
                         : VI_STRINGS.settings.permGrantBtn}
-                    </AppText>
-                  </Pressable>
-                ) : null}
+                  </AppText>
+                </Pressable>
               </View>
 
               <View style={styles.permStatusRow}>
@@ -765,6 +780,52 @@ export default function SettingsTab(): React.ReactElement {
                     {formatPermStatus(micPermissionState)}
                   </AppText>
                 </View>
+
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    micPermissionState === 'granted'
+                      ? 'Thay đổi quyền Micro trong Cài đặt'
+                      : 'Bật quyền Micro'
+                  }
+                  testID="settings-mic-perm-btn"
+                  hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
+                  onPress={() => {
+                    hapticLight();
+                    if (micPermissionState === 'granted' || micPermissionState === 'never_ask_again') {
+                      void openSystemAppSettings();
+                    } else {
+                      void requestMicrophonePermission().then(() => refreshDevicePermissions());
+                    }
+                  }}
+                  style={[
+                    styles.permActionBtn,
+                    {
+                      backgroundColor:
+                        micPermissionState === 'granted'
+                          ? highContrast
+                            ? theme.colors.bg
+                            : '#E2E8F0'
+                          : theme.colors.primary,
+                      borderColor: highContrast ? theme.colors.border : 'transparent',
+                      borderWidth: highContrast ? 1 : 0,
+                    },
+                  ]}
+                >
+                  <AppText
+                    variant="caption"
+                    weight="700"
+                    color={
+                      micPermissionState === 'granted' ? theme.colors.text : theme.colors.onPrimary
+                    }
+                  >
+                    {micPermissionState === 'granted'
+                      ? 'Thay đổi'
+                      : micPermissionState === 'never_ask_again'
+                        ? VI_STRINGS.settings.permOpenSettingsBtn
+                        : VI_STRINGS.settings.permGrantBtn}
+                  </AppText>
+                </Pressable>
               </View>
 
               <AppText variant="caption" weight="500" color={theme.colors.textMuted}>

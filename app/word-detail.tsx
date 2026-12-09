@@ -28,6 +28,10 @@ import {
 import { createAppEngine, createFallbackProductionEngine } from '../src/features/camera/createAppEngine.ts';
 import { LiveCameraPreview } from '../src/features/camera/LiveCameraPreview.tsx';
 import {
+  createNativeRecognizerEngine,
+  isNativeRecognizerAvailable,
+} from '../src/features/camera/nativeSignRecognizer.ts';
+import {
   WORD_DETAILS_MAP,
   type WordDetailInfo,
 } from '../src/features/dictionary/dictionaryDetails.ts';
@@ -166,15 +170,18 @@ export default function WordDetailScreen(): React.ReactElement {
     }
   }, [requestingPerm]);
 
+  const nativeRecognizerReady = useMemo(() => isNativeRecognizerAvailable(), []);
   const engine = useMemo(
     () =>
       practicing && permissionState === 'granted'
         ? createAppEngine({
-            useDevEngine: true,
-            createProductionEngine: createFallbackProductionEngine,
+            useDevEngine: !nativeRecognizerReady,
+            createProductionEngine: nativeRecognizerReady
+              ? () => createNativeRecognizerEngine()
+              : createFallbackProductionEngine,
           })
         : null,
-    [permissionState, practicing]
+    [nativeRecognizerReady, permissionState, practicing]
   );
 
   useEffect(() => {

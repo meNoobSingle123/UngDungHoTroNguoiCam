@@ -119,6 +119,29 @@ export async function requestCameraPermission(): Promise<PermissionCheckState> {
 }
 
 /**
+ * Requests Microphone runtime permission (used for Settings permission management & upcoming offline speech).
+ */
+export async function requestMicrophonePermission(): Promise<PermissionCheckState> {
+  if (Platform.OS === 'android') {
+    try {
+      const result = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO);
+      if (result === PermissionsAndroid.RESULTS.GRANTED) return 'granted';
+      if (result === PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN) return 'never_ask_again';
+      return 'denied';
+    } catch {
+      return 'denied';
+    }
+  }
+
+  try {
+    const res = await Camera.requestMicrophonePermissionsAsync();
+    return res.granted ? 'granted' : res.canAskAgain === false ? 'never_ask_again' : 'denied';
+  } catch {
+    return 'denied';
+  }
+}
+
+/**
  * Opens Android/iOS system application settings so user can re-enable blocked permissions.
  */
 export async function openSystemAppSettings(): Promise<void> {

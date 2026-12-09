@@ -179,6 +179,21 @@ describe('U-08 Camera sentence flow & MockEngine-free production src', () => {
     assert.equal(flow.getSnapshot().composingWords.length, 2);
     flow.removeWordAt(0);
     assert.equal(flow.getSnapshot().composingWords.length, 1);
+
+    // pauseOnHandDown opens bottom completed-words review for free word combos & resumeCapture continues cleanly
+    const freeFlow = createCameraSentenceFlow({ enabledWords: ['toi', 'uong', 'nuoc'] });
+    freeFlow.startCapture(15000);
+    freeFlow.handleEvent({ type: 'hand', present: true, fps: 30 }, 15050);
+    freeFlow.handleEvent({ type: 'locked', word: 'toi', p: 0.9, tMs: 15200 }, 15200);
+    freeFlow.handleEvent({ type: 'locked', word: 'uong', p: 0.9, tMs: 15800 }, 15800);
+    freeFlow.handleEvent({ type: 'hand', present: false, fps: 0 }, 16000);
+    const paused = freeFlow.tick(16000 + AUTO_FINISH_HAND_DOWN_MS, { pauseOnHandDown: true });
+    assert.equal(paused.phase, 'unmatched_review');
+    assert.equal(paused.composingWords.length, 2);
+
+    const resumed = freeFlow.resumeCapture(18000);
+    assert.equal(resumed.phase, 'capturing');
+    assert.equal(resumed.composingWords.length, 2);
   });
 
   it('src/ contains zero MockEngine or recognizer-mock references', () => {

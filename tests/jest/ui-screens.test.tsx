@@ -156,7 +156,7 @@ describe('UI Screens & MockEngine integration (Jest / RNTL)', () => {
     expect(screen.getByTestId('settings-onboarding-reminder')).toBeTruthy();
   });
 
-  test('CameraModal displays latest hearing-person sentence and modifier selectors', async () => {
+  test('CameraModal displays latest hearing-person sentence without numbered clutter or urgent/question modifiers', async () => {
     useSystemStore.getState().addHistoryEntry('other', 'Bạn cần mua gì?');
     const onClose = jest.fn();
 
@@ -169,20 +169,20 @@ describe('UI Screens & MockEngine integration (Jest / RNTL)', () => {
     expect(screen.getByTestId('camera-other-pinned')).toHaveTextContent(
       `${VI_STRINGS.camera.otherSaidPrefix} Bạn cần mua gì?`
     );
-    expect(screen.getByTestId('modifier-question')).toBeTruthy();
-    expect(screen.getByTestId('modifier-urgent')).toBeTruthy();
-    // Clear 3-section structure without duplicate transcript box
+    expect(screen.queryByTestId('modifier-question')).toBeNull();
+    expect(screen.queryByTestId('modifier-urgent')).toBeNull();
+    // Clear structure without duplicate transcript box or "1. / 2. / 3." numbers
     expect(screen.queryByTestId('locked-words-text')).toBeNull();
-    expect(screen.getByText('1. KHUNG CAMERA NHẬN DIỆN')).toBeTruthy();
-    expect(screen.getByText('2. CÂU ĐANG GHÉP & NGỮ ĐIỆU')).toBeTruthy();
-    expect(screen.getByText('3. ĐIỀU KHIỂN')).toBeTruthy();
+    expect(screen.queryByText('1. KHUNG CAMERA NHẬN DIỆN')).toBeNull();
+    expect(screen.queryByText('2. CÂU ĐANG GHÉP & NGỮ ĐIỆU')).toBeNull();
+    expect(screen.queryByText('3. ĐIỀU KHIỂN')).toBeNull();
 
     // Close button triggers onClose callback
     await fireEvent.press(screen.getByLabelText(VI_STRINGS.camera.closeButton));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  test('CameraModal shows Prominent Disclosure before permission, then mounts live camera, flip button, sentence preview, Speak Now & Large Text', async () => {
+  test('CameraModal shows Prominent Disclosure before permission, then mounts live camera, horizontal word ribbon, hand-drop completed sheet, Speak & Large Text', async () => {
     const onClose = jest.fn();
     const speech = require('expo-speech');
     speech.speak.mockClear();
@@ -193,7 +193,7 @@ describe('UI Screens & MockEngine integration (Jest / RNTL)', () => {
       </ThemeProvider>
     );
 
-    // 1. Before Camera permission -> shows Google Play Prominent Disclosure
+    // Before Camera permission -> shows Google Play Prominent Disclosure
     expect(screen.getByTestId('camera-permission-disclosure')).toBeTruthy();
     expect(screen.queryByTestId('live-camera-view')).toBeNull();
 
@@ -202,6 +202,7 @@ describe('UI Screens & MockEngine integration (Jest / RNTL)', () => {
     expect(useSystemStore.getState().permissionState).toBe('granted');
     expect(screen.getByTestId('live-camera-view')).toBeTruthy();
     expect(screen.getByTestId('flip-camera-btn')).toBeTruthy();
+    expect(screen.getByTestId('camera-hero-start-btn')).toBeTruthy();
 
     // MockDebugPanel is collapsed by default for clean user UX; tapping DEV badge reveals it
     expect(screen.queryByTestId('mock-debug-panel')).toBeNull();
@@ -213,15 +214,18 @@ describe('UI Screens & MockEngine integration (Jest / RNTL)', () => {
     await fireEvent.press(screen.getByTestId('flip-camera-btn'));
     expect(screen.getByText(VI_STRINGS.camera.backCameraLabel)).toBeTruthy();
 
-    // Start capture and lock "cam_on" via MockDebugPanel -> live sentence preview appears
-    await fireEvent.press(screen.getByTestId('camera-toggle-capture-btn'));
+    // Start capture via centered Hero button and lock "cam_on" -> horizontal word ribbon & live preview appear
+    await fireEvent.press(screen.getByTestId('camera-hero-start-btn'));
     await fireEvent.press(screen.getByTestId('mock-word-cam_on'));
     await fireEvent.press(screen.getByTestId('mock-emit-locked'));
+    expect(screen.getByTestId('horizontal-word-ribbon')).toBeTruthy();
     expect(screen.getByTestId('camera-sentence-preview')).toBeTruthy();
     expect(screen.getByText(`${VI_STRINGS.camera.previewSentenceLabel} Cảm ơn.`)).toBeTruthy();
 
-    // Finish capture -> 2s review box -> tap Speak Now ("Đọc ngay") -> committed + post-recognition actions
+    // Finish capture -> opens bottom completed-words panel with resume & speak actions
     await fireEvent.press(screen.getByTestId('camera-toggle-capture-btn'));
+    expect(screen.getByTestId('completed-words-panel')).toBeTruthy();
+    expect(screen.getByTestId('camera-resume-capture-btn')).toBeTruthy();
     await fireEvent.press(screen.getByTestId('camera-speak-now-btn'));
     expect(speech.speak).toHaveBeenCalledWith(
       'Cảm ơn.',
@@ -384,10 +388,10 @@ describe('UI Screens & MockEngine integration (Jest / RNTL)', () => {
       </ThemeProvider>
     );
 
-    // 3 numbered sections visible
-    expect(screen.getByText('1. HỘI THOẠI TRỰC TIẾP')).toBeTruthy();
-    expect(screen.getByText('2. CÂU PHẢN HỒI NHANH')).toBeTruthy();
-    expect(screen.getByText('3. CHỌN CÁCH GIAO TIẾP')).toBeTruthy();
+    // 3 un-numbered sections visible
+    expect(screen.getByText('HỘI THOẠI TRỰC TIẾP')).toBeTruthy();
+    expect(screen.getByText('PHẢN HỒI NHANH')).toBeTruthy();
+    expect(screen.getByText('CHỌN CÁCH GIAO TIẾP')).toBeTruthy();
 
     // All 3 main action buttons meet DESIGN.md >= 96dp requirement
     for (const id of ['open-camera-btn', 'open-type-sheet-btn', 'open-other-sheet-btn']) {
@@ -479,11 +483,13 @@ describe('UI Screens & MockEngine integration (Jest / RNTL)', () => {
       </ThemeProvider>
     );
 
-    expect(screen.getByText('1. HIỂN THỊ & DỄ NHÌN')).toBeTruthy();
-    expect(screen.getByText('2. GIỌNG ĐỌC TIẾNG VIỆT (OFFLINE)')).toBeTruthy();
-    expect(screen.getByText('3. KHẨN CẤP (SOS)')).toBeTruthy();
-    expect(screen.getByText('4. DỮ LIỆU & HƯỚNG DẪN')).toBeTruthy();
+    expect(screen.getByText('HIỂN THỊ & DỄ NHÌN')).toBeTruthy();
+    expect(screen.getByText('GIỌNG ĐỌC TIẾNG VIỆT (OFFLINE)')).toBeTruthy();
+    expect(screen.getByText('KHẨN CẤP (SOS)')).toBeTruthy();
+    expect(screen.getByText('DỮ LIỆU & HƯỚNG DẪN')).toBeTruthy();
     expect(screen.getByTestId('settings-privacy-box')).toBeTruthy();
+    expect(screen.getByTestId('settings-camera-perm-btn')).toBeTruthy();
+    expect(screen.getByTestId('settings-mic-perm-btn')).toBeTruthy();
     expect(screen.getByText('Đang lưu 1 câu hội thoại trên máy')).toBeTruthy();
 
     await fireEvent.press(screen.getByTestId('settings-clear-history-btn'));
@@ -648,5 +654,44 @@ describe('UI Screens & MockEngine integration (Jest / RNTL)', () => {
     const snapAt4s = flow.tick(5000);
     const snapAt5s = flow.tick(6000);
     expect(snapAt5s).toBe(snapAt4s);
+  });
+
+  test('CameraModal places right-edge vertical controls in landscape and SignCameraScreen renders animated hold bar', async () => {
+    const RN = require('react-native');
+    const dimSpy = jest.spyOn(RN, 'useWindowDimensions').mockReturnValue({
+      width: 840,
+      height: 390,
+      scale: 2,
+      fontScale: 1,
+    });
+    try {
+      useSystemStore.getState().setPermissionState('granted');
+      const { unmount } = await render(
+        <ThemeProvider>
+          <CameraModal visible onClose={() => {}} />
+        </ThemeProvider>
+      );
+      const controlsBar = screen.getByTestId('camera-controls-bar');
+      const flatStyle = RN.StyleSheet.flatten(controlsBar.props.style);
+      expect(flatStyle.flexDirection).toBe('column');
+      await unmount();
+    } finally {
+      dimSpy.mockRestore();
+    }
+
+    const engine = new MockEngine();
+    const { unmount: unmountCam } = await render(
+      <ThemeProvider>
+        <SignCameraScreen
+          engine={engine}
+          active
+          facing="front"
+          renderDebugPanel={(eng) => <MockDebugPanel engine={eng as MockEngine} />}
+        />
+      </ThemeProvider>
+    );
+    await fireEvent.press(screen.getByTestId('mock-emit-candidate'));
+    expect(screen.getByTestId('candidate-progress-fill')).toBeTruthy();
+    await unmountCam();
   });
 });

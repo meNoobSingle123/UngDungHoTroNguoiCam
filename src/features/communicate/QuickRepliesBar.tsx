@@ -27,7 +27,7 @@ export function QuickRepliesBar({ onSelectReply }: QuickRepliesBarProps): React.
         color={theme.colors.textMuted}
         style={styles.sectionLabel}
       >
-        2. CÂU PHẢN HỒI NHANH
+        PHẢN HỒI NHANH
       </AppText>
 
       <ScrollView

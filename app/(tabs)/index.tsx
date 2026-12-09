@@ -70,7 +70,7 @@ export default function CommunicateTab(): React.ReactElement {
         {/* Mục 2: Dải Câu Phản hồi Nhanh */}
         <QuickRepliesBar onSelectReply={speakAndRecord} />
 
-        {/* Mục 3: Chọn cách giao tiếp */}
+        {/* Chọn cách giao tiếp */}
         <View style={styles.sectionWrapper}>
           <AppText
             variant="caption"
@@ -78,7 +78,7 @@ export default function CommunicateTab(): React.ReactElement {
             color={theme.colors.textMuted}
             style={styles.sectionLabel}
           >
-            3. CHỌN CÁCH GIAO TIẾP
+            CHỌN CÁCH GIAO TIẾP
           </AppText>
 
           {/* Lựa chọn 1: Quay cử chỉ tay */}

@@ -12,6 +12,8 @@ export interface WordLockConfig {
   enabledWords?: readonly WordId[];
   /** Minimum non-none probability to consider a user attempt active before emitting unclear. */
   unclearAttemptMinProb?: number;
+  /** Tolerates brief detection/confidence flickers (ms) while actively holding a candidate sign. */
+  holdGraceMs?: number;
 }
 
 export const DEFAULT_WORD_LOCK_CONFIG: WordLockConfig = {
@@ -20,6 +22,7 @@ export const DEFAULT_WORD_LOCK_CONFIG: WordLockConfig = {
   minHoldMs: 500,
   cooldownMs: 700,
   unclearAttemptMinProb: 0.25,
+  holdGraceMs: 240,
 };
 
 export function argmax(values: readonly number[]): number {
@@ -65,9 +68,14 @@ export class WordLockDecoder {
 
   private holdWord: WordId | null = null;
   private holdStartMs = 0;
+  private holdLastStrongMs = 0;
+  private holdLastP = 0;
+  private holdLastP2 = 0;
   private attemptStartMs: number | null = null;
   private cooldownUntilMs = -Infinity;
   private lastUnclearAtMs = -Infinity;
+  /** Last locked word; blocks duplicate re-locks while holding same gesture until hand drops, returns to none, or changes word. */
+  private lastLockedWord: WordId | null = null;
 
   constructor(config: Partial<WordLockConfig> = {}) {
     this.config = {
@@ -77,6 +85,7 @@ export class WordLockDecoder {
       cooldownMs: config.cooldownMs ?? DEFAULT_WORD_LOCK_CONFIG.cooldownMs,
       unclearAttemptMinProb:
         config.unclearAttemptMinProb ?? DEFAULT_WORD_LOCK_CONFIG.unclearAttemptMinProb!,
+      holdGraceMs: config.holdGraceMs ?? DEFAULT_WORD_LOCK_CONFIG.holdGraceMs!,
     };
     this.enabledSet = new Set<WordId>(config.enabledWords ?? WORD_IDS);
   }
@@ -84,9 +93,25 @@ export class WordLockDecoder {
   public reset(): void {
     this.holdWord = null;
     this.holdStartMs = 0;
+    this.holdLastStrongMs = 0;
+    this.holdLastP = 0;
+    this.holdLastP2 = 0;
     this.attemptStartMs = null;
     this.cooldownUntilMs = -Infinity;
     this.lastUnclearAtMs = -Infinity;
+    this.lastLockedWord = null;
+  }
+
+  private clearHold(): void {
+    this.holdWord = null;
+    this.holdStartMs = 0;
+    this.holdLastStrongMs = 0;
+    this.holdLastP = 0;
+    this.holdLastP2 = 0;
+  }
+
+  private isHoldInGrace(tMs: number): boolean {
+    return this.holdWord !== null && tMs - this.holdLastStrongMs < this.config.holdGraceMs;
   }
 
   /**
@@ -100,15 +125,19 @@ export class WordLockDecoder {
     }
 
     if (tMs < this.cooldownUntilMs) {
-      this.holdWord = null;
+      this.clearHold();
       this.attemptStartMs = null;
       return [];
     }
 
     const overallBestIdx = argmax(probs);
     if (overallBestIdx === 0) {
-      this.holdWord = null;
+      if (this.isHoldInGrace(tMs)) {
+        return [{ type: 'candidate', word: this.holdWord!, p: this.holdLastP, p2: this.holdLastP2 }];
+      }
+      this.clearHold();
       this.attemptStartMs = null;
+      this.lastLockedWord = null;
       return [];
     }
 
@@ -129,31 +158,79 @@ export class WordLockDecoder {
     }
 
     const bestWord = WORD_IDS[bestWordIdx - 1];
-    const isEnabled = this.enabledSet.has(bestWord);
-    const passesConfidence =
-      isEnabled &&
-      p1 >= this.config.threshold &&
-      p1 - p2 >= this.config.margin;
-
-    if (passesConfidence) {
+    if (bestWord === this.lastLockedWord) {
+      if (this.isHoldInGrace(tMs)) {
+        return [{ type: 'candidate', word: this.holdWord!, p: this.holdLastP, p2: this.holdLastP2 }];
+      }
+      this.clearHold();
       this.attemptStartMs = null;
-      if (this.holdWord !== bestWord) {
-        this.holdWord = bestWord;
-        this.holdStartMs = tMs;
-        return [{ type: 'candidate', word: bestWord, p: p1, p2 }];
+      return [];
+    }
+
+    const isEnabled = this.enabledSet.has(bestWord);
+    const passesConfidenceShape =
+      p1 >= this.config.threshold && p1 - p2 >= this.config.margin;
+    const passesEntry = isEnabled && passesConfidenceShape;
+
+    // Lower hysteresis thresholds keep an active hold steady across minor lighting/angle dips.
+    const maintainThreshold = Math.min(
+      this.config.threshold,
+      Math.max(0.55, this.config.threshold - 0.22)
+    );
+    const maintainMargin = Math.min(
+      this.config.margin,
+      Math.max(0.08, this.config.margin * 0.5)
+    );
+    const passesMaintain =
+      isEnabled &&
+      p1 >= maintainThreshold &&
+      p1 - p2 >= maintainMargin;
+
+    if (this.holdWord !== null) {
+      if (bestWord === this.holdWord && passesMaintain) {
+        this.attemptStartMs = null;
+        this.holdLastStrongMs = tMs;
+        this.holdLastP = Math.max(p1, this.holdLastP * 0.5 + p1 * 0.5);
+        this.holdLastP2 = p2;
+        if (tMs - this.holdStartMs >= this.config.minHoldMs) {
+          this.clearHold();
+          this.lastLockedWord = bestWord;
+          this.cooldownUntilMs = tMs + this.config.cooldownMs;
+          return [{ type: 'locked', word: bestWord, p: p1, tMs }];
+        }
+        return [{ type: 'candidate', word: bestWord, p: this.holdLastP, p2 }];
       }
 
-      if (tMs - this.holdStartMs >= this.config.minHoldMs) {
-        this.holdWord = null;
-        this.cooldownUntilMs = tMs + this.config.cooldownMs;
-        return [{ type: 'locked', word: bestWord, p: p1, tMs }];
+      if (bestWord !== this.holdWord && passesConfidenceShape) {
+        if (isEnabled) {
+          this.attemptStartMs = null;
+          this.holdWord = bestWord;
+          this.holdStartMs = tMs;
+          this.holdLastStrongMs = tMs;
+          this.holdLastP = p1;
+          this.holdLastP2 = p2;
+          return [{ type: 'candidate', word: bestWord, p: p1, p2 }];
+        }
+        // Clear switching to a strong disabled sign starts its own unclear tracking immediately.
+        this.clearHold();
+      } else if (this.isHoldInGrace(tMs)) {
+        return [{ type: 'candidate', word: this.holdWord, p: this.holdLastP, p2: this.holdLastP2 }];
+      } else {
+        this.clearHold();
       }
+    }
 
+    if (passesEntry) {
+      this.attemptStartMs = null;
+      this.holdWord = bestWord;
+      this.holdStartMs = tMs;
+      this.holdLastStrongMs = tMs;
+      this.holdLastP = p1;
+      this.holdLastP2 = p2;
       return [{ type: 'candidate', word: bestWord, p: p1, p2 }];
     }
 
     // Gesture is non-none, but below confidence/margin or disabled -> track unclear attempt.
-    this.holdWord = null;
     if (p1 >= this.config.unclearAttemptMinProb) {
       if (this.attemptStartMs === null) {
         this.attemptStartMs = tMs;

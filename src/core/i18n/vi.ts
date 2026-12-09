@@ -67,7 +67,6 @@ export const VI_STRINGS = {
     previewSentenceLabel: 'Câu dự kiến:',
     previewSentenceUnmatched:
       'Chưa khớp mẫu câu — thử ghép như: Tôi + Muốn + Ăn, Xin chào, Cảm ơn',
-    autoPauseLabel: 'Tự đọc khi hạ tay',
     speakNowButton: 'Đọc ngay',
     committedLabel: 'Đã phát tiếng & lưu hội thoại:',
     showLargeButton: 'Chữ lớn (180°)',
@@ -85,15 +84,7 @@ export const VI_STRINGS = {
     correctButton: 'Đính chính',
     dropWordButton: 'Bỏ từ',
     cancelReviewButton: 'Hủy',
-    composingLabel: 'Câu đang ghép:',
-    composingEmpty: 'Chưa có từ nào được khóa',
     otherSaidPrefix: 'Người kia vừa nói:',
-    modifiers: {
-      none: 'Câu thường',
-      question: 'Hỏi (?)',
-      urgent: 'Khẩn cấp (!)',
-    },
-    reviewingPrefix: 'Sắp đọc sau',
     unclearPrompt: 'Chưa rõ cử chỉ, xin làm lại',
     noHandPrompt: 'Không thấy tay, hãy đưa tay vào khung',
     experimentalLabel: 'thử nghiệm',

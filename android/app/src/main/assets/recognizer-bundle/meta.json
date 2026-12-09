@@ -1,0 +1,113 @@
+{
+  "version": "1.0.0-hcm-v1",
+  "preprocessVersion": "vsl-hcm-262-v1",
+  "windowMs": 1000,
+  "steps": 30,
+  "features": 262,
+  "threshold": 0.8,
+  "margin": 0.2,
+  "minHoldMs": 500,
+  "cooldownMs": 700,
+  "words": [
+    {
+      "id": "xin_chao",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "cam_on",
+      "enabled": true,
+      "valAcc": 0.9412
+    },
+    {
+      "id": "xin_loi",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "toi",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "ban",
+      "enabled": false,
+      "valAcc": 0.0
+    },
+    {
+      "id": "co",
+      "enabled": true,
+      "valAcc": 0.9167
+    },
+    {
+      "id": "khong",
+      "enabled": false,
+      "valAcc": 0.0
+    },
+    {
+      "id": "muon",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "an",
+      "enabled": true,
+      "valAcc": 0.9375
+    },
+    {
+      "id": "uong",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "nuoc",
+      "enabled": true,
+      "valAcc": 0.9167
+    },
+    {
+      "id": "mua",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "bao_nhieu",
+      "enabled": false,
+      "valAcc": 0.0
+    },
+    {
+      "id": "tien",
+      "enabled": false,
+      "valAcc": 0.0
+    },
+    {
+      "id": "dau",
+      "enabled": false,
+      "valAcc": 0.7857
+    },
+    {
+      "id": "bac_si",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "giup_do",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "di",
+      "enabled": false,
+      "valAcc": 0.8235
+    },
+    {
+      "id": "nha",
+      "enabled": true,
+      "valAcc": 0.9474
+    },
+    {
+      "id": "doi",
+      "enabled": false,
+      "valAcc": 0.0
+    }
+  ]
+}

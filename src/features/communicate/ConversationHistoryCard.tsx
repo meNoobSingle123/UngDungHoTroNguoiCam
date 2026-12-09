@@ -58,7 +58,7 @@ export function ConversationHistoryCard(): React.ReactElement {
         <View style={styles.headerTitleLeft}>
           <Ionicons name="chatbubbles-outline" size={16} color={theme.colors.primary} />
           <AppText variant="caption" weight="600" color={theme.colors.textMuted}>
-            1. HỘI THOẠI TRỰC TIẾP
+            HỘI THOẠI TRỰC TIẾP
           </AppText>
         </View>
         {isFlipped180 ? (
