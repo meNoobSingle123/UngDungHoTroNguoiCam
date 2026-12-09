@@ -574,6 +574,7 @@ class MlPipelineTests(unittest.TestCase):
         self.assertIn("STAGE = 'stage2'", sources)
         self.assertIn("mediapipe>=0.10.14,<0.10.36", sources)
         self.assertIn("ai_edge_litert", sources)
+        self.assertIn("Dong bo ma nguon moi nhat tu:", sources)
 
     def test_litert_interpreter_fallback_and_mediapipe_py313_guards(self) -> None:
         import sys
