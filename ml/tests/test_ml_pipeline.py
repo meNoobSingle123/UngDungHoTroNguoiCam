@@ -566,7 +566,10 @@ class MlPipelineTests(unittest.TestCase):
 
         self.assertNotIn("Path('/kaggle/input').glob('**/", sources)
         self.assertIn("_find_input_repo_dirs", sources)
+        self.assertIn("_find_vsl2_frame_splited", sources)
+        self.assertIn("processed/processed/frame_splited", sources)
         self.assertIn("_find_dir_shallow", sources)
+        self.assertIn("'raw'", sources)
         self.assertIn("cv.get('folds')", sources)
         self.assertIn("STAGE = 'stage2'", sources)
 
