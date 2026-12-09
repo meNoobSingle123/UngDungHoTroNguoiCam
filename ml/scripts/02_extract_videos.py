@@ -7,7 +7,8 @@ import hashlib
 import json
 from pathlib import Path
 import sys
-from typing import Dict, List
+from typing import Dict, List, Tuple
+import unicodedata
 
 import numpy as np
 
@@ -20,6 +21,107 @@ from ml.src.primary_signer import DetectedHand, PrimarySignerConfig, PrimarySign
 
 
 VIDEO_EXTS = {".mp4", ".mov", ".avi", ".mkv"}
+
+# Strict 1-to-1 gloss map from Kaggle `vsl-vietnamese-sign-language-v2` (uses VSL400 South-aligned `Giúp đỡ`, excludes Northern `Giúp`).
+VSL_V2_GLOSS_TO_WORD: Dict[str, str] = {
+    "Chào": "xin_chao",
+    "Cảm ơn": "cam_on",
+    "Xin lỗi": "xin_loi",
+    "Tôi": "toi",
+    "Có": "co",
+    "Muốn": "muon",
+    "Ăn": "an",
+    "Uống": "uong",
+    "Nước": "nuoc",
+    "Mua": "mua",
+    "Đau": "dau",
+    "Bác sĩ": "bac_si",
+    "Giúp đỡ": "giup_do",
+    "Đi": "di",
+    "Nhà": "nha",
+}
+
+# Unrelated OOV exclusions so near-overlap phrases do not poison `none`.
+_VSL_V2_OOV_EXCLUDE_SUBSTRINGS = (
+    "chào",
+    "cảm ơn",
+    "xin lỗi",
+    "tôi",
+    "bạn",
+    "muốn",
+    "ăn",
+    "uống",
+    "nước",
+    "mua",
+    "bao nhiêu",
+    "tiền",
+    "đau",
+    "bác sĩ",
+    "giúp",
+    "nhà",
+    "đợi",
+)
+
+
+def is_solid_flash_frame(bgr: np.ndarray, min_std: float = 4.0) -> bool:
+    """Detect solid white/black/red/cyan padding flash frames common in scraped clips."""
+    return float(np.std(bgr)) < min_std
+
+
+def collect_vsl_v2_jobs(
+    vsl_v2_dir: Path,
+    label_to_idx: Dict[str, int],
+    oov_none_limit: int = 240,
+) -> List[Tuple[str, str, Path, str, str]]:
+    """Collect 15 target words + split-safe OOV `none` samples from Kaggle `frame_splited`."""
+    jobs: List[Tuple[str, str, Path, str, str]] = []
+    if not vsl_v2_dir.exists():
+        return jobs
+
+    norm_map = {unicodedata.normalize("NFC", k): v for k, v in VSL_V2_GLOSS_TO_WORD.items()}
+    train_oov_cap = max(0, int(round(oov_none_limit * 0.8)))
+    test_oov_cap = max(0, oov_none_limit - train_oov_cap)
+
+    for split_name in ("train", "test"):
+        split_dir = vsl_v2_dir / split_name
+        if not split_dir.is_dir():
+            continue
+        split_hint = f"vsl2_{split_name}"
+        signer_id = split_hint
+        oov_pool: List[Tuple[str, Path, str]] = []
+
+        for gdir in sorted(p for p in split_dir.iterdir() if p.is_dir()):
+            gloss_nfc = unicodedata.normalize("NFC", gdir.name).strip()
+            wid = norm_map.get(gloss_nfc)
+            vids = sorted(
+                v for v in gdir.iterdir() if v.is_file() and v.suffix.lower() in VIDEO_EXTS
+            )
+            if not vids:
+                continue
+
+            if wid is not None and wid in label_to_idx:
+                for vp in vids:
+                    rel_id = f"{split_hint}/{wid}/{vp.name}"
+                    jobs.append((signer_id, wid, vp, rel_id, split_hint))
+            else:
+                low = gloss_nfc.lower()
+                if any(sub in low for sub in _VSL_V2_OOV_EXCLUDE_SUBSTRINGS):
+                    continue
+                for vp in vids[:2]:
+                    rel_id = f"{split_hint}/none/{gdir.name}__{vp.name}"
+                    oov_pool.append((gloss_nfc, vp, rel_id))
+
+        cap = train_oov_cap if split_name == "train" else test_oov_cap
+        if cap > 0 and oov_pool:
+            if len(oov_pool) <= cap:
+                chosen = oov_pool
+            else:
+                pick_idx = np.linspace(0, len(oov_pool) - 1, cap, dtype=int)
+                chosen = [oov_pool[int(i)] for i in pick_idx]
+            for _, vp, rel_id in chosen:
+                jobs.append((signer_id, "none", vp, rel_id, split_hint))
+
+    return jobs
 
 
 def file_sha256(path: Path) -> str:
@@ -60,6 +162,8 @@ def _extract_single_video(
             ok, bgr = cap.read()
             if not ok:
                 break
+            if is_solid_flash_frame(bgr):
+                continue
 
             gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
             luma_values.append(float(np.mean(gray)))
@@ -118,7 +222,9 @@ def _extract_single_video(
 def main() -> None:
     parser = argparse.ArgumentParser(description="Extract MediaPipe 30x262 dataset with primary-signer lock.")
     parser.add_argument("--config", default=str(REPO_ROOT / "ml/config/vsl_hcm_v1.json"))
-    parser.add_argument("--raw-dir", required=True, help="Root folder structured as <signer_id>/<word_id>/*.mp4")
+    parser.add_argument("--raw-dir", default="", help="Optional self-recorded root structured as <signer_id>/<word_id>/*.mp4")
+    parser.add_argument("--vsl-v2-dir", default="", help="Optional Kaggle vsl-v2 frame_splited folder containing train/ and test/")
+    parser.add_argument("--vsl2-oov-none", type=int, default=240, help="Max non-target clips from vsl-v2 sampled into `none`")
     parser.add_argument("--out-npz", required=True, help="Output .npz path")
     parser.add_argument("--hand-model", required=True, help="Path to hand_landmarker.task")
     parser.add_argument("--pose-model", required=True, help="Path to pose_landmarker_lite.task")
@@ -157,34 +263,44 @@ def main() -> None:
         min_hand_detection_confidence=0.4,
     )
 
-    raw_root = Path(args.raw_dir)
-    jobs: List[tuple[str, str, Path, str]] = []
+    jobs: List[Tuple[str, str, Path, str, str]] = []
     seen_hashes: Dict[str, str] = {}
     duplicates: List[dict] = []
 
-    for signer_dir in sorted(p for p in raw_root.iterdir() if p.is_dir()):
-        signer_id = signer_dir.name
-        for word_dir in sorted(p for p in signer_dir.iterdir() if p.is_dir()):
-            wid = word_dir.name
-            if wid not in label_to_idx:
-                continue
-            for vpath in sorted(word_dir.iterdir()):
-                if vpath.is_file() and vpath.suffix.lower() in VIDEO_EXTS:
-                    rel_id = f"{signer_id}/{wid}/{vpath.name}"
-                    digest = file_sha256(vpath)
-                    if digest in seen_hashes:
-                        duplicates.append({"duplicate": rel_id, "original": seen_hashes[digest]})
-                        continue
-                    seen_hashes[digest] = rel_id
-                    jobs.append((signer_id, wid, vpath, rel_id))
+    def _enqueue_job(signer_id: str, wid: str, vpath: Path, rel_id: str, split_hint: str) -> None:
+        digest = file_sha256(vpath)
+        if digest in seen_hashes:
+            duplicates.append({"duplicate": rel_id, "original": seen_hashes[digest]})
+            return
+        seen_hashes[digest] = rel_id
+        jobs.append((signer_id, wid, vpath, rel_id, split_hint))
+
+    if args.raw_dir and Path(args.raw_dir).exists():
+        raw_root = Path(args.raw_dir)
+        for signer_dir in sorted(p for p in raw_root.iterdir() if p.is_dir()):
+            signer_id = signer_dir.name
+            for word_dir in sorted(p for p in signer_dir.iterdir() if p.is_dir()):
+                wid = word_dir.name
+                if wid not in label_to_idx:
+                    continue
+                for vpath in sorted(word_dir.iterdir()):
+                    if vpath.is_file() and vpath.suffix.lower() in VIDEO_EXTS:
+                        _enqueue_job(signer_id, wid, vpath, f"{signer_id}/{wid}/{vpath.name}", "")
+
+    if args.vsl_v2_dir and Path(args.vsl_v2_dir).exists():
+        for signer_id, wid, vpath, rel_id, split_hint in collect_vsl_v2_jobs(
+            Path(args.vsl_v2_dir), label_to_idx=label_to_idx, oov_none_limit=args.vsl2_oov_none
+        ):
+            _enqueue_job(signer_id, wid, vpath, rel_id, split_hint)
 
     if not jobs:
-        raise SystemExit(f"Khong tim thay video hop le trong {raw_root}")
+        raise SystemExit(f"Khong tim thay video hop le trong raw='{args.raw_dir}' hoac vsl_v2='{args.vsl_v2_dir}'")
 
     features_list: List[np.ndarray] = []
     y_list: List[int] = []
     signers_list: List[str] = []
     clip_ids_list: List[str] = []
+    split_hints_list: List[str] = []
     hand_rates: List[float] = []
     pose_rates: List[float] = []
     brightness_list: List[float] = []
@@ -196,7 +312,7 @@ def main() -> None:
         vision.PoseLandmarker.create_from_options(pose_opts) as pose_lm,
         vision.HandLandmarker.create_from_options(hand_opts) as hand_lm,
     ):
-        for signer_id, wid, vpath, rel_id in tqdm(jobs, desc="Extracting 30x262"):
+        for signer_id, wid, vpath, rel_id, split_hint in tqdm(jobs, desc="Extracting 30x262"):
             seq, h_rate, p_rate, mean_luma, mean_blur, dur_sec = _extract_single_video(
                 vpath, pose_lm, hand_lm, tracker_cfg
             )
@@ -219,6 +335,7 @@ def main() -> None:
             y_list.append(label_to_idx[wid])
             signers_list.append(signer_id)
             clip_ids_list.append(rel_id)
+            split_hints_list.append(split_hint)
             hand_rates.append(h_rate)
             pose_rates.append(p_rate)
             brightness_list.append(mean_luma)
@@ -240,6 +357,7 @@ def main() -> None:
         y=y,
         signer_ids=signers,
         clip_ids=np.asarray(clip_ids_list),
+        split_hints=np.asarray(split_hints_list),
         hand_rates=np.asarray(hand_rates, dtype=np.float32),
         pose_rates=np.asarray(pose_rates, dtype=np.float32),
         brightness=brightness_arr,
@@ -269,6 +387,11 @@ def main() -> None:
             "bright_gt170": int(np.sum(brightness_arr > 170)),
         },
         "perWordKeptCounts": per_word_counts,
+        "splitHintsSummary": {
+            "selfRecorded": int(sum(1 for h in split_hints_list if h == "")),
+            "vsl2Train": int(sum(1 for h in split_hints_list if h == "vsl2_train")),
+            "vsl2Test": int(sum(1 for h in split_hints_list if h == "vsl2_test")),
+        },
         "duplicatePairs": duplicates[:30],
         "skippedSamples": skipped[:50],
     }

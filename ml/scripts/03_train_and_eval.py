@@ -11,7 +11,7 @@ import shutil
 import subprocess
 import sys
 import time
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Sequence, Tuple
 
 import numpy as np
 
@@ -38,7 +38,9 @@ def _compute_per_word_table(
     labels: List[str],
     active_idx: List[int],
     target_acc: float,
+    trained_idx: Sequence[int] | None = None,
 ) -> List[Dict[str, Any]]:
+    trained_set = set(active_idx if trained_idx is None else trained_idx)
     rows: List[Dict[str, Any]] = []
     for idx in active_idx:
         wid = labels[idx]
@@ -54,8 +56,10 @@ def _compute_per_word_table(
         f1 = (2 * precision * recall / (precision + recall)) if (precision + recall) > 0 else 0.0
         mean_conf = float(np.mean(probs[true_mask, idx])) if support > 0 else 0.0
 
-        if support == 0:
-            status = "NO_TEST_DATA"
+        if idx not in trained_set:
+            status = "CHUA_CO_DU_LIEU"
+        elif support == 0:
+            status = "CHUA_CO_NGUOI_TEST"
         elif recall >= 0.95:
             status = "STRONG (>=95%)"
         elif recall >= target_acc:
@@ -331,6 +335,142 @@ def _save_dashboard_png(
     plt.close(fig)
 
 
+def _stratified_holdout(
+    y: np.ndarray,
+    indices: np.ndarray,
+    val_ratio: float,
+    rng: np.random.Generator,
+) -> Tuple[np.ndarray, np.ndarray]:
+    """Deterministically split sample indices per class into train and val."""
+    tr_list: List[int] = []
+    va_list: List[int] = []
+    for cls_val in sorted(set(int(y[i]) for i in indices)):
+        cls_indices = indices[y[indices] == cls_val].copy()
+        rng.shuffle(cls_indices)
+        n = len(cls_indices)
+        if n <= 1:
+            tr_list.extend(int(i) for i in cls_indices)
+            continue
+        n_val = max(1, min(n - 1, int(round(n * val_ratio))))
+        va_list.extend(int(i) for i in cls_indices[:n_val])
+        tr_list.extend(int(i) for i in cls_indices[n_val:])
+    return np.array(tr_list, dtype=np.int64), np.array(va_list, dtype=np.int64)
+
+
+def prepare_dataset_splits_and_active_classes(
+    signers: np.ndarray,
+    y: np.ndarray,
+    active_idx: List[int],
+    splits_cfg: Dict[str, Any],
+    seed: int,
+    split_hints: np.ndarray | None = None,
+) -> Tuple[np.ndarray, np.ndarray, np.ndarray, List[int], Dict[str, Any]]:
+    """Build leakage-safe train/val/test splits for raw signers, vsl-v2 manifests, or merged sets."""
+    hints = np.asarray(split_hints, dtype=str) if split_hints is not None else np.full(len(y), "", dtype=str)
+    if len(hints) != len(y):
+        raise ValueError(f"split_hints length ({len(hints)}) != labels length ({len(y)})")
+
+    vsl2_tr_mask = hints == "vsl2_train"
+    vsl2_te_mask = hints == "vsl2_test"
+    raw_mask = ~(vsl2_tr_mask | vsl2_te_mask)
+    has_vsl2 = bool(np.any(vsl2_tr_mask) or np.any(vsl2_te_mask))
+
+    train_ratio = float(splits_cfg["trainRatio"])
+    val_ratio = float(splits_cfg["valRatio"])
+    test_ratio = float(splits_cfg["testRatio"])
+
+    if not has_vsl2:
+        tr_idx, va_idx, te_idx = signer_independent_split(
+            signers,
+            y,
+            train_ratio=train_ratio,
+            val_ratio=val_ratio,
+            test_ratio=test_ratio,
+            seed=seed,
+        )
+        trained_active_idx = [idx for idx in active_idx if int(np.sum(y[tr_idx] == idx)) > 0]
+        if len(trained_active_idx) < 2:
+            raise ValueError(f"Need at least 2 trained classes, got {len(trained_active_idx)}")
+        unique_signers = len(set(signers.tolist()))
+        return (
+            tr_idx,
+            va_idx,
+            te_idx,
+            trained_active_idx,
+            {
+                "splitMode": "signer_independent_split",
+                "groupKFoldEligible": unique_signers >= 3,
+                "groupKFoldReason": "" if unique_signers >= 3 else "Can >= 3 nguoi ky doc lap.",
+                "rawClipsInTrainOnly": 0,
+            },
+        )
+
+    rng = np.random.default_rng(seed)
+    tr_parts: List[np.ndarray] = []
+    va_parts: List[np.ndarray] = []
+    te_parts: List[np.ndarray] = []
+
+    vsl2_tr_indices = np.flatnonzero(vsl2_tr_mask)
+    vsl2_te_indices = np.flatnonzero(vsl2_te_mask)
+    if len(vsl2_te_indices) > 0:
+        te_parts.append(vsl2_te_indices)
+        if len(vsl2_tr_indices) > 0:
+            v_tr, v_va = _stratified_holdout(y, vsl2_tr_indices, val_ratio=0.18, rng=rng)
+            tr_parts.append(v_tr)
+            va_parts.append(v_va)
+    elif len(vsl2_tr_indices) > 0:
+        v_rem, v_te = _stratified_holdout(y, vsl2_tr_indices, val_ratio=0.15, rng=rng)
+        v_tr, v_va = _stratified_holdout(y, v_rem, val_ratio=0.18, rng=rng)
+        tr_parts.append(v_tr)
+        va_parts.append(v_va)
+        te_parts.append(v_te)
+
+    raw_indices = np.flatnonzero(raw_mask)
+    raw_train_only = 0
+    if len(raw_indices) > 0:
+        raw_signers = signers[raw_indices]
+        raw_y = y[raw_indices]
+        if len(set(raw_signers.tolist())) >= 3:
+            r_tr, r_va, r_te = signer_independent_split(
+                raw_signers,
+                raw_y,
+                train_ratio=train_ratio,
+                val_ratio=val_ratio,
+                test_ratio=test_ratio,
+                seed=seed,
+            )
+            tr_parts.append(raw_indices[r_tr])
+            va_parts.append(raw_indices[r_va])
+            te_parts.append(raw_indices[r_te])
+        else:
+            # Giu nguoi quay le (<3 nguoi) trong Train de tranh ro ri cung nguoi sang Val/Test.
+            tr_parts.append(raw_indices)
+            raw_train_only = int(len(raw_indices))
+
+    tr_idx = np.concatenate(tr_parts) if tr_parts else np.array([], dtype=np.int64)
+    va_idx = np.concatenate(va_parts) if va_parts else np.array([], dtype=np.int64)
+    te_idx = np.concatenate(te_parts) if te_parts else np.array([], dtype=np.int64)
+    if len(tr_idx) == 0 or len(va_idx) == 0 or len(te_idx) == 0:
+        raise ValueError(f"Empty split generated: train={len(tr_idx)}, val={len(va_idx)}, test={len(te_idx)}")
+
+    trained_active_idx = [idx for idx in active_idx if int(np.sum(y[tr_idx] == idx)) > 0]
+    if len(trained_active_idx) < 2:
+        raise ValueError(f"Need at least 2 trained classes, got {len(trained_active_idx)}")
+
+    return (
+        tr_idx,
+        va_idx,
+        te_idx,
+        trained_active_idx,
+        {
+            "splitMode": "vsl2_manifest_merged_raw" if len(raw_indices) > 0 else "vsl2_manifest",
+            "groupKFoldEligible": False,
+            "groupKFoldReason": "vsl-v2 khong co signer_id that trong train.json/test.json (bo GroupKFold gia).",
+            "rawClipsInTrainOnly": raw_train_only,
+        },
+    )
+
+
 def _expand_train_with_augment(
     X_train_base: np.ndarray,
     y_train_base: np.ndarray,
@@ -497,13 +637,13 @@ def main() -> None:
     labels: List[str] = list(cfg["labels"])
     stage_words: List[str] = list(cfg["stages"][args.stage])
     active_idx = [labels.index(w) for w in stage_words]
-    active_labels = [labels[i] for i in active_idx]
 
     data = np.load(args.dataset, allow_pickle=False)
     X_all = np.asarray(data["X"], dtype=np.float32)
     y_all = np.asarray(data["y"], dtype=np.int64)
     signers_all = np.asarray(data["signer_ids"], dtype=str)
     clip_ids_all = np.asarray(data["clip_ids"], dtype=str) if "clip_ids" in data else None
+    split_hints_all = np.asarray(data["split_hints"], dtype=str) if "split_hints" in data else None
     brightness_all = np.asarray(data["brightness"], dtype=np.float32) if "brightness" in data else None
     hand_rates_all = np.asarray(data["hand_rates"], dtype=np.float32) if "hand_rates" in data else None
     durations_all = np.asarray(data["durations_sec"], dtype=np.float32) if "durations_sec" in data else None
@@ -511,19 +651,22 @@ def main() -> None:
     keep = np.isin(y_all, active_idx)
     X, y, signers = X_all[keep], y_all[keep], signers_all[keep]
     clip_ids_keep = clip_ids_all[keep] if clip_ids_all is not None else None
+    split_hints_keep = split_hints_all[keep] if split_hints_all is not None else None
     brightness_keep = brightness_all[keep] if brightness_all is not None else None
     hand_rates_keep = hand_rates_all[keep] if hand_rates_all is not None else None
     durations_keep = durations_all[keep] if durations_all is not None else None
 
-    splits = cfg["collectionPlan"]["splits"]
-    tr_idx, va_idx, te_idx = signer_independent_split(
-        signers,
-        y,
-        train_ratio=float(splits["trainRatio"]),
-        val_ratio=float(splits["valRatio"]),
-        test_ratio=float(splits["testRatio"]),
+    tr_idx, va_idx, te_idx, trained_active_idx, split_meta = prepare_dataset_splits_and_active_classes(
+        signers=signers,
+        y=y,
+        active_idx=active_idx,
+        splits_cfg=cfg["collectionPlan"]["splits"],
         seed=args.seed,
+        split_hints=split_hints_keep,
     )
+    trained_labels = [labels[i] for i in trained_active_idx]
+    trained_set = set(trained_active_idx)
+    untrained_words = [labels[i] for i in active_idx if i not in trained_set]
 
     X_train_base, y_train_base = X[tr_idx], y[tr_idx]
     X_val, y_val = X[va_idx], y[va_idx]
@@ -531,17 +674,27 @@ def main() -> None:
     test_signers = signers[te_idx]
 
     print("==================== 1. BANG KIEM TRA DU LIEU ====================")
+    print(f"Che do chia tap: {split_meta['splitMode']} | Tu da train: {len(trained_active_idx)}/{len(active_idx)}")
+    if untrained_words:
+        print(f"Cac tu chua co du lieu (tam khoa masked): {untrained_words}")
+    if split_meta["rawClipsInTrainOnly"] > 0:
+        print(
+            f"Luu y: {split_meta['rawClipsInTrainOnly']} clip tu quay (<3 nguoi) chi dua vao Train de tranh ro ri Val/Test."
+        )
     _print_table(
-        ["Tap du lieu", "So mau goc", "So nguoi ky (doc lap)", "Ty le mau"],
+        ["Tap du lieu", "So mau goc", "So nhom/nguoi ky", "Ty le mau"],
         [
             ["Train (goc)", str(len(X_train_base)), str(len(set(signers[tr_idx].tolist()))), f"{len(X_train_base)/len(X):.1%}"],
             ["Validation", str(len(X_val)), str(len(set(signers[va_idx].tolist()))), f"{len(X_val)/len(X):.1%}"],
-            ["Test (nguoi la)", str(len(X_test)), str(len(set(test_signers.tolist()))), f"{len(X_test)/len(X):.1%}"],
+            ["Test (co dinh)", str(len(X_test)), str(len(set(test_signers.tolist()))), f"{len(X_test)/len(X):.1%}"],
         ],
     )
 
     X_train, y_train = _expand_train_with_augment(X_train_base, y_train_base, args.augment_factor, args.seed)
-    print(f"Sau augment x{args.augment_factor}: Train={len(X_train)} mau | Active classes={len(active_idx)} ({args.stage})")
+    print(
+        f"Sau augment x{args.augment_factor}: Train={len(X_train)} mau | "
+        f"Trained={len(trained_active_idx)}/{len(active_idx)} ({args.stage})"
+    )
 
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -560,7 +713,7 @@ def main() -> None:
                 X_test=X_test,
                 y_test=y_test,
                 labels=labels,
-                active_idx=active_idx,
+                active_idx=trained_active_idx,
                 cfg=cfg,
                 run_dir=out_dir / "runs" / b,
                 epochs=args.epochs,
@@ -592,7 +745,10 @@ def main() -> None:
 
     # Optional Signer-Independent GroupKFold CV on winning backbone
     kfold_summary: Dict[str, Any] = {}
-    if args.k_folds >= 3:
+    if args.k_folds >= 3 and not split_meta["groupKFoldEligible"]:
+        print(f"\n>>> Bo qua GroupKFold CV: {split_meta['groupKFoldReason']} <<<")
+        kfold_summary = {"skipped": True, "reason": split_meta["groupKFoldReason"]}
+    elif args.k_folds >= 3:
         print(f"\n>>> Running {args.k_folds}-Fold Signer-Independent CV for {best['backbone']} <<<")
         folds = group_kfold_splits(signers, y, n_folds=args.k_folds, seed=args.seed)
         fold_rows = []
@@ -607,7 +763,7 @@ def main() -> None:
                 X_test=X[fte],
                 y_test=y[fte],
                 labels=labels,
-                active_idx=active_idx,
+                active_idx=trained_active_idx,
                 cfg=cfg,
                 run_dir=out_dir / "cv_folds" / f"fold_{f_i}",
                 epochs=args.epochs,
@@ -656,6 +812,7 @@ def main() -> None:
         labels=labels,
         active_idx=active_idx,
         target_acc=target_acc,
+        trained_idx=trained_active_idx,
     )
 
     print(f"\n==================== 3. BANG CHI TIET TUNG TU ({best['backbone']} - MANH DEN YEU) ====================")
@@ -692,7 +849,7 @@ def main() -> None:
         [[k, str(v["clips"]), f"{v['accuracy']:.2%}"] for k, v in signer_stats.items()],
     )
 
-    confusions = _top_confusions(best["confusionMatrix"], active_labels)
+    confusions = _top_confusions(best["confusionMatrix"], trained_labels)
     if confusions:
         print("\n==================== 6. TOP CAP TU NHAM LAN NHAT ====================")
         _print_table(
@@ -741,7 +898,7 @@ def main() -> None:
         out_path=out_dir / "training_dashboard.png",
         history=best["history"],
         cm=best["confusionMatrix"],
-        active_labels=active_labels,
+        active_labels=trained_labels,
         per_word_rows=per_word_rows,
         y_true=y_test,
         probs=best["testProbs"],
@@ -753,7 +910,7 @@ def main() -> None:
     golden_pool = min(max(24, len(X_test)), len(X_test) + len(X_val))
     X_gold_src = np.concatenate([X_test, X_val], axis=0)[:golden_pool]
     gold_logits = (
-        compute_masked_active_logits(best["model"].predict(X_gold_src, verbose=0), active_idx)
+        compute_masked_active_logits(best["model"].predict(X_gold_src, verbose=0), trained_active_idx)
         / np.float32(best["temperature"])
     )
     np.savez_compressed(out_dir / "golden_candidates.npz", frames=X_gold_src, logits=gold_logits.astype(np.float32))
@@ -787,6 +944,7 @@ def main() -> None:
 
     report = {
         "stage": args.stage,
+        "splitMode": split_meta["splitMode"],
         "dialect": cfg["dialect"],
         "selectedBackbone": best["backbone"],
         "leaderboard": leaderboard_summary,
@@ -808,6 +966,8 @@ def main() -> None:
         "topConfusions": confusions,
         "misclassifiedCount": len(misclassified),
         "activeWords": [w for w in stage_words if w != "none"],
+        "trainedWords": [w for w in trained_labels if w != "none"],
+        "untrainedWords": [w for w in untrained_words if w != "none"],
         "tfliteBytes": int(best_tflite_out.stat().st_size),
     }
     (out_dir / "eval_metrics.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")

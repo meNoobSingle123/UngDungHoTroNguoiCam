@@ -417,6 +417,146 @@ class MlPipelineTests(unittest.TestCase):
         self.assertIn("SpatialDropout1D", model_src)
         self.assertIn("regularizers.l2", model_src)
 
+    def test_vsl_v2_collector_filters_15_words_excludes_northern_giup_and_preserves_splits(self) -> None:
+        import importlib.util
+        import json
+        import tempfile
+        import unicodedata
+        import numpy as np
+
+        script_path = Path(__file__).resolve().parents[1] / "scripts/02_extract_videos.py"
+        spec = importlib.util.spec_from_file_location("extract_videos_mod", script_path)
+        assert spec is not None and spec.loader is not None
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        self.assertEqual(len(mod.VSL_V2_GLOSS_TO_WORD), 15)
+        self.assertEqual(mod.VSL_V2_GLOSS_TO_WORD["Giúp đỡ"], "giup_do")
+        self.assertNotIn("Giúp", mod.VSL_V2_GLOSS_TO_WORD)
+
+        white_frame = np.full((16, 16, 3), 255, dtype=np.uint8)
+        textured = np.arange(16 * 16 * 3, dtype=np.uint8).reshape(16, 16, 3)
+        self.assertTrue(mod.is_solid_flash_frame(white_frame))
+        self.assertFalse(mod.is_solid_flash_frame(textured))
+
+        cfg = json.loads((Path(__file__).resolve().parents[1] / "config/vsl_hcm_v1.json").read_text(encoding="utf-8"))
+        label_to_idx = {w: i for i, w in enumerate(cfg["labels"])}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "frame_splited"
+            samples = [
+                root / "train" / "Chào" / "01.mp4",
+                root / "train" / unicodedata.normalize("NFD", "Giúp đỡ") / "02.mp4",
+                root / "train" / "Giúp" / "03.mp4",
+                root / "train" / "Ngủ" / "04.mp4",
+                root / "test" / "Cảm ơn" / "05.mp4",
+                root / "test" / "Giúp" / "06.mp4",
+                root / "test" / "Cười" / "07.mp4",
+            ]
+            for fp in samples:
+                fp.parent.mkdir(parents=True, exist_ok=True)
+                fp.write_bytes(b"fake-mp4")
+
+            jobs = mod.collect_vsl_v2_jobs(root, label_to_idx=label_to_idx, oov_none_limit=10)
+            by_name = {vp.name: (sid, wid, hint) for sid, wid, vp, _, hint in jobs}
+
+            self.assertEqual(by_name["01.mp4"], ("vsl2_train", "xin_chao", "vsl2_train"))
+            self.assertEqual(by_name["02.mp4"], ("vsl2_train", "giup_do", "vsl2_train"))
+            self.assertEqual(by_name["04.mp4"], ("vsl2_train", "none", "vsl2_train"))
+            self.assertEqual(by_name["05.mp4"], ("vsl2_test", "cam_on", "vsl2_test"))
+            self.assertEqual(by_name["07.mp4"], ("vsl2_test", "none", "vsl2_test"))
+            self.assertNotIn("03.mp4", by_name)
+            self.assertNotIn("06.mp4", by_name)
+
+    def test_prepare_dataset_splits_keeps_vsl2_test_locked_and_masks_missing_classes(self) -> None:
+        import importlib.util
+        import json
+        import numpy as np
+
+        script_path = Path(__file__).resolve().parents[1] / "scripts/03_train_and_eval.py"
+        spec = importlib.util.spec_from_file_location("train_eval_mod", script_path)
+        assert spec is not None and spec.loader is not None
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        cfg = json.loads((Path(__file__).resolve().parents[1] / "config/vsl_hcm_v1.json").read_text(encoding="utf-8"))
+        labels = list(cfg["labels"])
+        active_idx = [labels.index(w) for w in cfg["stages"]["stage2"]]
+        missing_words = {"ban", "khong", "bao_nhieu", "tien", "doi"}
+        present_idx = [i for i in active_idx if labels[i] not in missing_words]
+
+        signers_list = []
+        y_list = []
+        hints_list = []
+        for idx in present_idx:
+            for _ in range(5):
+                signers_list.append("vsl2_train")
+                y_list.append(idx)
+                hints_list.append("vsl2_train")
+            for _ in range(2):
+                signers_list.append("vsl2_test")
+                y_list.append(idx)
+                hints_list.append("vsl2_test")
+
+        signers = np.asarray(signers_list, dtype=str)
+        y = np.asarray(y_list, dtype=np.int64)
+        hints = np.asarray(hints_list, dtype=str)
+
+        # Case A: Pure vsl-v2 (16 trained classes, 5 missing masked cleanly, vsl2_test locked)
+        tr, va, te, trained_idx, meta = mod.prepare_dataset_splits_and_active_classes(
+            signers=signers,
+            y=y,
+            active_idx=active_idx,
+            splits_cfg=cfg["collectionPlan"]["splits"],
+            seed=42,
+            split_hints=hints,
+        )
+        expected_vsl2_test = set(np.flatnonzero(hints == "vsl2_test").tolist())
+        self.assertEqual(set(te.tolist()), expected_vsl2_test)
+        self.assertTrue(set(tr.tolist()).isdisjoint(expected_vsl2_test))
+        self.assertTrue(set(va.tolist()).isdisjoint(expected_vsl2_test))
+        self.assertEqual(trained_idx, present_idx)
+        self.assertFalse(meta["groupKFoldEligible"])
+
+        # Case B: Merge 1 solo self-recorded signer with missing word `ban` -> Train-only, no leakage
+        ban_idx = labels.index("ban")
+        s_solo = np.concatenate([signers, np.array(["signer_01", "signer_01"], dtype=str)])
+        y_solo = np.concatenate([y, np.array([ban_idx, ban_idx], dtype=np.int64)])
+        h_solo = np.concatenate([hints, np.array(["", ""], dtype=str)])
+        tr_b, va_b, te_b, trained_b, meta_b = mod.prepare_dataset_splits_and_active_classes(
+            signers=s_solo,
+            y=y_solo,
+            active_idx=active_idx,
+            splits_cfg=cfg["collectionPlan"]["splits"],
+            seed=42,
+            split_hints=h_solo,
+        )
+        raw_solo_idx = {len(signers), len(signers) + 1}
+        self.assertTrue(raw_solo_idx.issubset(set(tr_b.tolist())))
+        self.assertTrue(raw_solo_idx.isdisjoint(set(va_b.tolist())))
+        self.assertTrue(raw_solo_idx.isdisjoint(set(te_b.tolist())))
+        self.assertEqual(meta_b["rawClipsInTrainOnly"], 2)
+        self.assertIn(ban_idx, trained_b)
+
+        # Case C: Merge >= 3 self-recorded signers -> raw signers split signer-independently + vsl2_test locked
+        extra_s = np.array(["signer_01", "signer_02", "signer_03", "signer_04"], dtype=str)
+        extra_y = np.full(4, ban_idx, dtype=np.int64)
+        extra_h = np.full(4, "", dtype=str)
+        tr_c, va_c, te_c, trained_c, meta_c = mod.prepare_dataset_splits_and_active_classes(
+            signers=np.concatenate([signers, extra_s]),
+            y=np.concatenate([y, extra_y]),
+            active_idx=active_idx,
+            splits_cfg=cfg["collectionPlan"]["splits"],
+            seed=42,
+            split_hints=np.concatenate([hints, extra_h]),
+        )
+        self.assertEqual(meta_c["rawClipsInTrainOnly"], 0)
+        self.assertTrue(expected_vsl2_test.issubset(set(te_c.tolist())))
+        raw_tr_s = set(np.concatenate([signers, extra_s])[tr_c][np.isin(tr_c, range(len(signers), len(signers) + 4))].tolist())
+        raw_te_s = set(np.concatenate([signers, extra_s])[te_c][np.isin(te_c, range(len(signers), len(signers) + 4))].tolist())
+        self.assertTrue(raw_tr_s.isdisjoint(raw_te_s))
+        self.assertIn(ban_idx, trained_c)
+
 
 if __name__ == "__main__":
     unittest.main()
