@@ -24,6 +24,7 @@ from ml.src.model import (
     SUPPORTED_BACKBONES,
     build_vsl_temporal_model,
     compute_masked_active_logits,
+    create_tflite_interpreter,
     evaluate_decoder_operating_point,
     export_model_to_tflite,
     fit_temperature_scaling,
@@ -179,10 +180,7 @@ def _measure_tflite_latency(
     warmup: int = 15,
     runs: int = 80,
 ) -> Dict[str, float]:
-    import tensorflow as tf
-
-    interpreter = tf.lite.Interpreter(model_path=str(tflite_path))
-    interpreter.allocate_tensors()
+    interpreter = create_tflite_interpreter(tflite_path)
     in_det = interpreter.get_input_details()[0]
     arr = np.asarray(sample_30x262, dtype=np.float32)[None, :, :]
     for _ in range(warmup):

@@ -1,8 +1,8 @@
-# Thu vien cho pipeline trich xuat, huan luyen va xuat TFLite (chay tren Kaggle / Colab / Python 3.10-3.12)
+# Thu vien cho pipeline trich xuat, huan luyen va xuat TFLite (chay tren Kaggle Python 3.13 / Colab / 3.10-3.12)
 numpy>=1.26.4,<2.2.0
-mediapipe>=0.10.14,<0.10.30
+mediapipe>=0.10.14,<0.10.36
 opencv-python-headless>=4.9.0,<4.12.0
 scikit-learn>=1.4.2,<1.7.0
-tensorflow>=2.16.1,<2.20.0
+tensorflow>=2.16.1,<2.22.0
 matplotlib>=3.8.0,<3.11.0
 tqdm>=4.66.0

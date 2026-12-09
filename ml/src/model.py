@@ -246,7 +246,10 @@ def export_model_to_tflite(
 
     try:
         tflite_bytes = converter.convert()
-    except Exception:
+    except Exception as exc:
+        print(
+            f"[WARN] TFLITE_BUILTINS convert failed ({exc}); falling back to SELECT_TF_OPS (may require Flex delegate on Android)."
+        )
         converter.target_spec.supported_ops = [
             tf.lite.OpsSet.TFLITE_BUILTINS,
             tf.lite.OpsSet.SELECT_TF_OPS,
@@ -257,12 +260,30 @@ def export_model_to_tflite(
     return out_path
 
 
+def create_tflite_interpreter(tflite_path: str | Path) -> Any:
+    """Create and allocate a TFLite/LiteRT Interpreter across TF<=2.19 and TF>=2.20."""
+    model_path = str(tflite_path)
+    try:
+        from ai_edge_litert import interpreter as litert_interpreter  # type: ignore[import-not-found]
+
+        interp_cls = litert_interpreter.Interpreter
+    except ImportError:
+        import tensorflow as tf
+
+        interp_cls = getattr(getattr(tf, "lite", None), "Interpreter", None)
+        if interp_cls is None:
+            raise RuntimeError(
+                "Neither ai_edge_litert nor tf.lite.Interpreter is available; install ai-edge-litert."
+            )
+
+    interpreter = interp_cls(model_path=model_path)
+    interpreter.allocate_tensors()
+    return interpreter
+
+
 def run_tflite_logits(tflite_path: str | Path, sample_30x262: np.ndarray) -> np.ndarray:
     """Run TFLite interpreter on one (30, 262) sample and return 1D logits."""
-    import tensorflow as tf
-
-    interpreter = tf.lite.Interpreter(model_path=str(tflite_path))
-    interpreter.allocate_tensors()
+    interpreter = create_tflite_interpreter(tflite_path)
     in_det = interpreter.get_input_details()[0]
     out_det = interpreter.get_output_details()[0]
     arr = np.asarray(sample_30x262, dtype=np.float32)[None, :, :]

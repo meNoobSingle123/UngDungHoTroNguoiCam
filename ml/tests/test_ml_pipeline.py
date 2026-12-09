@@ -572,6 +572,52 @@ class MlPipelineTests(unittest.TestCase):
         self.assertIn("'raw'", sources)
         self.assertIn("cv.get('folds')", sources)
         self.assertIn("STAGE = 'stage2'", sources)
+        self.assertIn("mediapipe>=0.10.14,<0.10.36", sources)
+        self.assertIn("ai_edge_litert", sources)
+
+    def test_litert_interpreter_fallback_and_mediapipe_py313_guards(self) -> None:
+        import sys
+        import types
+        from unittest import mock
+        from ml.src.model import create_tflite_interpreter
+
+        class _FakeInterp:
+            def __init__(self, model_path: str) -> None:
+                self.model_path = model_path
+                self.allocated = False
+
+            def allocate_tensors(self) -> None:
+                self.allocated = True
+
+        fake_litert = types.ModuleType("ai_edge_litert")
+        fake_litert_interp_mod = types.ModuleType("ai_edge_litert.interpreter")
+        fake_litert_interp_mod.Interpreter = _FakeInterp  # type: ignore[attr-defined]
+        fake_litert.interpreter = fake_litert_interp_mod  # type: ignore[attr-defined]
+
+        with mock.patch.dict(
+            sys.modules,
+            {"ai_edge_litert": fake_litert, "ai_edge_litert.interpreter": fake_litert_interp_mod},
+        ):
+            inst = create_tflite_interpreter("dummy.tflite")
+            self.assertEqual(inst.model_path, "dummy.tflite")
+            self.assertTrue(inst.allocated)
+
+        fake_tf = types.ModuleType("tensorflow")
+        fake_tf.lite = types.SimpleNamespace(Interpreter=_FakeInterp)  # type: ignore[attr-defined]
+        with mock.patch.dict(
+            sys.modules,
+            {"ai_edge_litert": None, "ai_edge_litert.interpreter": None, "tensorflow": fake_tf},
+        ):
+            inst_tf = create_tflite_interpreter("dummy_tf.tflite")
+            self.assertEqual(inst_tf.model_path, "dummy_tf.tflite")
+            self.assertTrue(inst_tf.allocated)
+
+        req_txt = (Path(__file__).resolve().parents[1] / "requirements.txt").read_text(encoding="utf-8")
+        self.assertIn("mediapipe>=0.10.14,<0.10.36", req_txt)
+        extract_src = (Path(__file__).resolve().parents[1] / "scripts/02_extract_videos.py").read_text(encoding="utf-8")
+        predict_src = (Path(__file__).resolve().parents[1] / "scripts/05_predict_video.py").read_text(encoding="utf-8")
+        self.assertIn('getattr(lm, "visibility", None) is None', extract_src)
+        self.assertIn('getattr(lm, "visibility", None) is None', predict_src)
 
 
 if __name__ == "__main__":

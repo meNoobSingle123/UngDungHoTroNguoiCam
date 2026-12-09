@@ -180,7 +180,15 @@ def _extract_single_video(
             for p_lms in getattr(pose_res, "pose_landmarks", []) or []:
                 if len(p_lms) >= 33:
                     arr = np.array(
-                        [[lm.x, lm.y, lm.z, float(getattr(lm, "visibility", 1.0))] for lm in p_lms[:33]],
+                        [
+                            [
+                                lm.x,
+                                lm.y,
+                                lm.z,
+                                1.0 if getattr(lm, "visibility", None) is None else float(lm.visibility),
+                            ]
+                            for lm in p_lms[:33]
+                        ],
                         dtype=np.float32,
                     )
                     poses.append(arr)
@@ -194,8 +202,10 @@ def _extract_single_video(
                 pts = np.array([[lm.x, lm.y, lm.z] for lm in h_lms[:21]], dtype=np.float32)
                 cat_list = handedness_lists[idx] if idx < len(handedness_lists) else []
                 cat = cat_list[0] if cat_list else None
-                h_name = str(getattr(cat, "category_name", "")).lower() if cat is not None else ""
-                h_score = float(getattr(cat, "score", 0.9)) if cat is not None else 0.9
+                raw_name = getattr(cat, "category_name", None) if cat is not None else None
+                raw_score = getattr(cat, "score", None) if cat is not None else None
+                h_name = str(raw_name or "").lower()
+                h_score = 0.9 if raw_score is None else float(raw_score)
                 hands.append(DetectedHand(landmarks=pts, handedness=h_name, score=h_score))
 
             sel = tracker.process_frame(poses=poses, hands=hands)
