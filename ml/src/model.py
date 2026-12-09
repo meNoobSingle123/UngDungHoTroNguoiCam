@@ -282,6 +282,7 @@ def export_model_to_tflite(
     steps: int = WINDOW_STEPS,
     features: int = FEATURE_DIM,
     backbone: str | None = None,
+    quantize: bool = False,
 ) -> Path:
     """Export calibrated stateless model to `model.tflite` using TFLite BUILTINS when possible."""
     import tensorflow as tf
@@ -303,7 +304,8 @@ def export_model_to_tflite(
         last_err: Exception | None = None
         try:
             conv = tf.lite.TFLiteConverter.from_keras_model(inf_model)
-            conv.optimizations = [tf.lite.Optimize.DEFAULT]
+            if quantize:
+                conv.optimizations = [tf.lite.Optimize.DEFAULT]
             conv.target_spec.supported_ops = list(ops_set)
             return conv.convert()
         except Exception as err:
@@ -314,7 +316,8 @@ def export_model_to_tflite(
                 saved_dir = Path(tmp_dir) / "saved_inf"
                 inf_model.export(str(saved_dir))
                 conv = tf.lite.TFLiteConverter.from_saved_model(str(saved_dir))
-                conv.optimizations = [tf.lite.Optimize.DEFAULT]
+                if quantize:
+                    conv.optimizations = [tf.lite.Optimize.DEFAULT]
                 conv.target_spec.supported_ops = list(ops_set)
                 return conv.convert()
         assert last_err is not None

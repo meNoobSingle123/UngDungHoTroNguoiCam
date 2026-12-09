@@ -690,6 +690,7 @@ class MlPipelineTests(unittest.TestCase):
         model_src = (Path(__file__).resolve().parents[1] / "src/model.py").read_text(encoding="utf-8")
         self.assertIn("dropout=0.0, recurrent_dropout=0.0", model_src)
         self.assertIn("build_stateless_calibrated_inference_model", model_src)
+        self.assertIn("quantize: bool = False", model_src)
         extract_src = (Path(__file__).resolve().parents[1] / "scripts/02_extract_videos.py").read_text(encoding="utf-8")
         self.assertIn("sample_stride", extract_src)
         nb_src = (Path(__file__).resolve().parents[1] / "notebooks/HandTalk_VSL_HCM_Kaggle_Train.ipynb").read_text(encoding="utf-8")
