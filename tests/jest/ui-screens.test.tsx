@@ -268,7 +268,8 @@ describe('UI Screens & MockEngine integration (Jest / RNTL)', () => {
     expect(onSelectReply).toHaveBeenCalledTimes(1);
     await unmount();
 
-    // With conversation entries: bubble is pressable to speak & replay button works
+    // With conversation entries: keep latest 2 bubbles & single-row 4-button toolbar
+    useSystemStore.getState().addHistoryEntry('me', 'Câu cũ đã trượt lên');
     useSystemStore.getState().addHistoryEntry('other', 'Xin chào bác sĩ');
     useSystemStore.getState().addHistoryEntry('me', 'Tôi bị đau họng');
 
@@ -280,6 +281,11 @@ describe('UI Screens & MockEngine integration (Jest / RNTL)', () => {
         <ConversationHistoryCard />
       </ThemeProvider>
     );
+
+    const RN = require('react-native');
+    const toolbar = screen.getByTestId('dialogue-toolbar');
+    expect(RN.StyleSheet.flatten(toolbar.props.style).flexWrap).toBe('nowrap');
+    expect(screen.queryByTestId('history-bubble-2')).toBeNull();
 
     // Tap bubble directly to speak
     await fireEvent.press(screen.getByTestId('history-bubble-0'));
@@ -693,5 +699,29 @@ describe('UI Screens & MockEngine integration (Jest / RNTL)', () => {
     await fireEvent.press(screen.getByTestId('mock-emit-candidate'));
     expect(screen.getByTestId('candidate-progress-fill')).toBeTruthy();
     await unmountCam();
+
+    const { HandPoseSkeletonOverlay } = require('../../src/features/camera/HandPoseSkeletonOverlay.tsx');
+    const nanHand = Array(42).fill(0.5);
+    nanHand[0] = Number.NaN;
+    nanHand[1] = Number.POSITIVE_INFINITY;
+    const { unmount: unmountSkel } = await render(
+      <ThemeProvider>
+        <HandPoseSkeletonOverlay
+          active
+          skeleton={{
+            facing: 'front',
+            imgWidth: 480,
+            imgHeight: 640,
+            meanLuma: 30,
+            rotationOffsetDeg: 90,
+            leftHand: nanHand,
+            rightHand: null,
+            posePoints: Array(21).fill(Number.NaN),
+          }}
+        />
+      </ThemeProvider>
+    );
+    expect(screen.getByText(/Thiếu sáng/)).toBeTruthy();
+    await unmountSkel();
   });
 });

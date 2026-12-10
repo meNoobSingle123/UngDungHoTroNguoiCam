@@ -461,7 +461,7 @@ export function CameraModal({
                         style={styles.centerText}
                         numberOfLines={isLandscape ? 1 : undefined}
                       >
-                        Xoay dọc hay ngang đều nhận diện được · Hạ tay xuống để xem lại và sửa từ
+                        Hỗ trợ cả màn hình dọc và ngang · Hạ tay xuống để xem lại câu
                       </AppText>
 
                       {enabledWordsLabel ? (
@@ -478,7 +478,7 @@ export function CameraModal({
                           ]}
                         >
                           <AppText variant="caption" bold color={highContrast ? '#FFD600' : '#93C5FD'}>
-                            Từ hỗ trợ khóa câu:
+                            Các từ hỗ trợ nhận diện:
                           </AppText>
                           <AppText
                             variant="caption"
@@ -774,7 +774,7 @@ export function CameraModal({
               >
                 <View style={styles.sheetHeaderRow}>
                   <AppText variant="caption" bold color={theme.colors.textMuted}>
-                    CÁC TỪ ĐÃ LÀM XONG (chạm từ sai để xóa)
+                    CÁC TỪ VỪA NHẬN (chạm từ sai để bỏ)
                   </AppText>
                 </View>
 

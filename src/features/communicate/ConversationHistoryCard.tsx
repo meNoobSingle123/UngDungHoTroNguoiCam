@@ -24,7 +24,7 @@ export function ConversationHistoryCard(): React.ReactElement {
 
   const [enlargeTarget, setEnlargeTarget] = useState<{ text: string; speaker: 'me' | 'other' } | null>(null);
 
-  const recentEntries = useMemo(() => history.slice(-3), [history]);
+  const recentEntries = useMemo(() => history.slice(-2), [history]);
   const latestEntry = recentEntries.length > 0 ? recentEntries[recentEntries.length - 1] : null;
   const latestMe = useMemo(() => findLatestBySpeaker(history, 'me'), [history]);
   const targetToReplay = latestEntry?.text ?? latestMe?.text ?? null;
@@ -274,11 +274,12 @@ export function ConversationHistoryCard(): React.ReactElement {
         </View>
       ) : null}
 
-      {/* Thanh công cụ hội thoại: Lật 180°, Phóng to, Đọc lại, Xóa */}
+      {/* Thanh công cụ hội thoại: 1 hàng gọn cân đều 4 cột */}
       <View
+        testID="dialogue-toolbar"
         style={[
           styles.dialogueToolbar,
-          { borderTopColor: highContrast ? theme.colors.border : '#F1F5F9' },
+          { borderTopColor: highContrast ? theme.colors.border : theme.colors.border },
         ]}
       >
         <Pressable
@@ -294,24 +295,24 @@ export function ConversationHistoryCard(): React.ReactElement {
             {
               backgroundColor: isFlipped180
                 ? highContrast
-                  ? theme.colors.surface
+                  ? theme.colors.bg
                   : '#EEF2FF'
-                : highContrast
-                  ? theme.colors.surface
-                  : '#F8FAFC',
-              borderColor: isFlipped180 ? theme.colors.primary : 'transparent',
+                : theme.colors.surface,
+              borderColor: isFlipped180 ? theme.colors.primary : theme.colors.border,
+              borderRadius: theme.radii.subCard,
               opacity: pressed ? 0.8 : 1,
             },
           ]}
         >
           <Ionicons
             name="sync-outline"
-            size={14}
+            size={16}
             color={isFlipped180 ? theme.colors.primary : theme.colors.text}
           />
           <AppText
             variant="caption"
             weight="600"
+            numberOfLines={1}
             color={isFlipped180 ? theme.colors.primary : theme.colors.text}
           >
             {VI_STRINGS.communicate.flip180}
@@ -331,14 +332,15 @@ export function ConversationHistoryCard(): React.ReactElement {
           style={({ pressed }) => [
             styles.toolPill,
             {
-              backgroundColor: highContrast ? theme.colors.surface : '#F8FAFC',
-              borderColor: highContrast ? theme.colors.border : 'transparent',
+              backgroundColor: theme.colors.surface,
+              borderColor: theme.colors.border,
+              borderRadius: theme.radii.subCard,
               opacity: !targetToReplay ? 0.35 : pressed ? 0.8 : 1,
             },
           ]}
         >
-          <Ionicons name="expand-outline" size={14} color={theme.colors.text} />
-          <AppText variant="caption" weight="600">
+          <Ionicons name="expand-outline" size={16} color={theme.colors.text} />
+          <AppText variant="caption" weight="600" numberOfLines={1}>
             Phóng to
           </AppText>
         </Pressable>
@@ -352,14 +354,15 @@ export function ConversationHistoryCard(): React.ReactElement {
           style={({ pressed }) => [
             styles.toolPill,
             {
-              backgroundColor: highContrast ? theme.colors.surface : '#F8FAFC',
-              borderColor: highContrast ? theme.colors.border : 'transparent',
+              backgroundColor: theme.colors.surface,
+              borderColor: theme.colors.border,
+              borderRadius: theme.radii.subCard,
               opacity: !targetToReplay ? 0.35 : pressed ? 0.8 : 1,
             },
           ]}
         >
-          <Ionicons name="volume-medium-outline" size={14} color={theme.colors.text} />
-          <AppText variant="caption" weight="600">
+          <Ionicons name="volume-medium-outline" size={16} color={theme.colors.text} />
+          <AppText variant="caption" weight="600" numberOfLines={1}>
             {VI_STRINGS.communicate.replay}
           </AppText>
         </Pressable>
@@ -373,14 +376,15 @@ export function ConversationHistoryCard(): React.ReactElement {
           style={({ pressed }) => [
             styles.toolPill,
             {
-              backgroundColor: highContrast ? theme.colors.surface : '#F8FAFC',
-              borderColor: highContrast ? theme.colors.border : 'transparent',
+              backgroundColor: theme.colors.surface,
+              borderColor: theme.colors.border,
+              borderRadius: theme.radii.subCard,
               opacity: recentEntries.length === 0 ? 0.35 : pressed ? 0.8 : 1,
             },
           ]}
         >
-          <Ionicons name="trash-outline" size={14} color={theme.colors.danger} />
-          <AppText variant="caption" weight="600" color={theme.colors.danger}>
+          <Ionicons name="trash-outline" size={16} color={theme.colors.danger} />
+          <AppText variant="caption" weight="600" numberOfLines={1} color={theme.colors.danger}>
             {VI_STRINGS.communicate.clear}
           </AppText>
         </Pressable>
@@ -401,14 +405,14 @@ export function ConversationHistoryCard(): React.ReactElement {
 const styles = StyleSheet.create({
   conversationCard: {
     borderWidth: 1,
-    borderRadius: 24,
-    padding: 16,
-    gap: 12,
+    borderRadius: 20,
+    padding: 12,
+    gap: 8,
     shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 4 },
+    shadowOffset: { width: 0, height: 3 },
     shadowOpacity: 0.04,
-    shadowRadius: 12,
-    elevation: 3,
+    shadowRadius: 10,
+    elevation: 2,
   },
   cardHeaderRow: {
     flexDirection: 'row',
@@ -429,26 +433,28 @@ const styles = StyleSheet.create({
     borderRadius: 8,
   },
   dialogueBody: {
-    minHeight: 112,
+    minHeight: 74,
     justifyContent: 'center',
-    gap: 10,
-    paddingVertical: 4,
+    gap: 8,
+    paddingVertical: 2,
   },
   emptyDialogue: {
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 24,
+    paddingVertical: 12,
+    paddingHorizontal: 8,
     gap: 10,
   },
   emptyIconCircle: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
   },
   emptyText: {
-    textAlign: 'center',
+    flex: 1,
   },
   bubbleRow: {
     flexDirection: 'row',
@@ -462,20 +468,20 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-start',
   },
   avatarCircle: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
+    width: 26,
+    height: 26,
+    borderRadius: 13,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 2,
   },
   bubble: {
-    maxWidth: '78%',
-    borderRadius: 18,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    gap: 3,
+    maxWidth: '80%',
+    borderRadius: 16,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    gap: 2,
     borderWidth: 1,
   },
   bubbleMe: {
@@ -492,11 +498,10 @@ const styles = StyleSheet.create({
   },
   dialogueToolbar: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    justifyContent: 'flex-end',
-    gap: 8,
-    paddingTop: 10,
+    flexWrap: 'nowrap',
+    alignItems: 'stretch',
+    gap: 6,
+    paddingTop: 8,
     borderTopWidth: 1,
   },
   speakingBar: {
@@ -504,28 +509,28 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
     paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 14,
+    paddingVertical: 6,
+    borderRadius: 12,
     borderWidth: 1,
   },
   stopSpeakBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    minHeight: 40,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    minHeight: 36,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
     borderRadius: 10,
   },
   toolPill: {
-    flexDirection: 'row',
+    flex: 1,
+    flexDirection: 'column',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 5,
+    gap: 2,
     minHeight: 48,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 12,
+    paddingHorizontal: 4,
+    paddingVertical: 6,
     borderWidth: 1,
   },
 });

@@ -45,8 +45,10 @@ export function QuickRepliesBar({ onSelectReply }: QuickRepliesBarProps): React.
             style={({ pressed }) => [
               styles.quickPill,
               {
-                backgroundColor: highContrast ? theme.colors.surface : '#FFFFFF',
-                borderColor: highContrast ? theme.colors.border : 'rgba(226, 232, 240, 0.8)',
+                minHeight: theme.dimensions.quickReplyMinHeight,
+                backgroundColor: highContrast ? theme.colors.surface : theme.colors.bg,
+                borderColor: theme.colors.border,
+                borderRadius: theme.radii.chip,
                 opacity: pressed ? 0.85 : 1,
               },
             ]}
@@ -64,7 +66,7 @@ export function QuickRepliesBar({ onSelectReply }: QuickRepliesBarProps): React.
 
 const styles = StyleSheet.create({
   sectionWrapper: {
-    gap: 8,
+    gap: 6,
   },
   sectionLabel: {
     paddingHorizontal: 4,
@@ -78,15 +80,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    minHeight: 48,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: 24,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
     borderWidth: 1,
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.03,
-    shadowRadius: 6,
-    elevation: 2,
   },
 });

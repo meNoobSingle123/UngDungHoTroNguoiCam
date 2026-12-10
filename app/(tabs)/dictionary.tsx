@@ -77,7 +77,7 @@ export default function DictionaryTab(): React.ReactElement {
           styles.wordTile,
           {
             backgroundColor: highContrast ? theme.colors.surface : '#FFFFFF',
-            borderColor: highContrast ? theme.colors.border : 'rgba(241, 245, 249, 0.9)',
+            borderColor: highContrast ? theme.colors.border : 'rgba(226, 232, 240, 0.85)',
             opacity: pressed ? 0.88 : 1,
             transform: [{ scale: pressed ? 0.985 : 1 }],
           },
@@ -122,27 +122,27 @@ export default function DictionaryTab(): React.ReactElement {
       <TopBar title={VI_STRINGS.tabs.dictionary} />
 
       <View style={styles.body}>
-        {/* Banner thông báo nguyên mẫu */}
+        {/* Banner thông tin ngắn gọn */}
         <View
           style={[
             styles.noticeBox,
             {
-              backgroundColor: highContrast ? theme.colors.surface : '#FFFBEB',
-              borderColor: highContrast ? theme.colors.border : '#FEF3C7',
+              backgroundColor: highContrast ? theme.colors.surface : '#EFF6FF',
+              borderColor: highContrast ? theme.colors.border : '#DBEAFE',
             },
           ]}
         >
           <Ionicons
             name="information-circle-outline"
             size={18}
-            color={highContrast ? theme.colors.primary : '#D97706'}
+            color={theme.colors.primary}
           />
           <AppText
             variant="caption"
-            color={highContrast ? theme.colors.text : '#92400E'}
+            color={highContrast ? theme.colors.text : theme.colors.textMuted}
             style={styles.noticeText}
           >
-            {VI_STRINGS.dictionary.title} • {VI_STRINGS.dictionary.handPoseFallback}
+            Từ điển nguyên mẫu tham chiếu · Chạm từng từ để xem hướng dẫn chi tiết.
           </AppText>
         </View>
 
@@ -370,7 +370,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 16,
     paddingVertical: 14,
-    borderRadius: 18,
+    borderRadius: 20,
     borderWidth: 1,
     shadowColor: '#0F172A',
     shadowOffset: { width: 0, height: 2 },

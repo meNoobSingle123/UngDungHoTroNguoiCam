@@ -87,7 +87,7 @@ export default function WordDetailScreen(): React.ReactElement {
         id: wordId,
         vi: currentWord.vi,
         group: currentWord.group,
-        handshape: 'Đang đối chiếu Sổ nguồn mô tả bàn tay...',
+        handshape: 'Đang cập nhật mô tả bàn tay...',
         location: 'Vị trí tự nhiên trước cơ thể.',
         movement: 'Chuyển động ký hiệu tự nhiên.',
         facial: 'Biểu cảm phù hợp với ý nghĩa.',
@@ -300,16 +300,6 @@ export default function WordDetailScreen(): React.ReactElement {
                   {GROUP_LABELS[currentWord.group] || currentWord.group}
                 </AppText>
               </View>
-              <View
-                style={[
-                  styles.tagPill,
-                  { backgroundColor: highContrast ? theme.colors.bg : '#F1F5F9' },
-                ]}
-              >
-                <AppText variant="caption" weight="500" color={theme.colors.textMuted}>
-                  #{currentWord.id}
-                </AppText>
-              </View>
             </View>
 
             {/* Nút lưu vào thẻ câu cá nhân */}
@@ -381,7 +371,7 @@ export default function WordDetailScreen(): React.ReactElement {
               ]}
             >
               <AppText variant="caption" weight="600" color={theme.colors.textMuted} numberOfLines={1}>
-                Chính diện
+                Nhịp gợi ý
               </AppText>
             </View>
           </View>
@@ -900,10 +890,12 @@ const styles = StyleSheet.create({
     borderRadius: 24,
   },
   topBarTitle: {
+    flex: 1,
+    textAlign: 'center',
     letterSpacing: -0.2,
   },
   topBarSpacer: {
-    width: 60,
+    width: 92,
   },
   scrollContent: {
     padding: 16,
@@ -1036,6 +1028,7 @@ const styles = StyleSheet.create({
   },
   playbackControlsRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 10,

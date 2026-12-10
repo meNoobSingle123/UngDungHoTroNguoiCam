@@ -661,7 +661,7 @@ export default function SettingsTab(): React.ReactElement {
                 <AppText variant="caption" weight="500" color={theme.colors.textMuted}>
                   {accountEnabled
                     ? 'Tự giữ phiên đăng nhập và đồng bộ thẻ, cài đặt sang máy khác.'
-                    : `${VI_STRINGS.settings.accountGuestDesc} Đồng bộ Google qua máy mới sẽ bật sau khi gắn Firebase thật.`}
+                    : `${VI_STRINGS.settings.accountGuestDesc} Tính năng đồng bộ tài khoản qua máy mới sẽ bổ sung sau.`}
                 </AppText>
               </View>
               <View
@@ -831,9 +831,6 @@ export default function SettingsTab(): React.ReactElement {
               <AppText variant="caption" weight="500" color={theme.colors.textMuted}>
                 {VI_STRINGS.settings.privacyRamGuarantee}
               </AppText>
-              <AppText variant="caption" weight="500" color={theme.colors.textMuted}>
-                {VI_STRINGS.camera.videoRoadmapNote}
-              </AppText>
             </View>
 
             {/* Mở lại hướng dẫn ban đầu */}
@@ -891,7 +888,7 @@ const styles = StyleSheet.create({
   },
   card: {
     borderWidth: 1,
-    borderRadius: 18,
+    borderRadius: 20,
     padding: 14,
     gap: 12,
     shadowColor: '#0F172A',

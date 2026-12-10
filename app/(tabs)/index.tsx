@@ -64,11 +64,8 @@ export default function CommunicateTab(): React.ReactElement {
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
-        {/* Mục 1: Khung Hội thoại Trực tiếp */}
+        {/* Khung Hội thoại Trực tiếp */}
         <ConversationHistoryCard />
-
-        {/* Mục 2: Dải Câu Phản hồi Nhanh */}
-        <QuickRepliesBar onSelectReply={speakAndRecord} />
 
         {/* Chọn cách giao tiếp */}
         <View style={styles.sectionWrapper}>
@@ -202,6 +199,9 @@ export default function CommunicateTab(): React.ReactElement {
             </Pressable>
           </View>
         </View>
+
+        {/* Dải Phản hồi nhanh gọn bên dưới nút giao tiếp chính */}
+        <QuickRepliesBar onSelectReply={speakAndRecord} />
       </ScrollView>
 
       {/* Camera nhận diện ký hiệu chỉ mount khi mở */}
@@ -230,12 +230,12 @@ const styles = StyleSheet.create({
   root: { flex: 1 },
   scrollContent: {
     paddingHorizontal: 16,
-    paddingTop: 8,
-    paddingBottom: 112,
-    gap: 14,
+    paddingTop: 6,
+    paddingBottom: 96,
+    gap: 10,
   },
   sectionWrapper: {
-    gap: 10,
+    gap: 8,
   },
   sectionLabel: {
     paddingHorizontal: 4,
@@ -245,8 +245,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    padding: 18,
-    borderRadius: 22,
+    padding: 14,
+    borderRadius: 20,
     shadowColor: '#2563EB',
     shadowOffset: { width: 0, height: 6 },
     shadowOpacity: 0.22,
@@ -281,15 +281,16 @@ const styles = StyleSheet.create({
   },
   twoActionRow: {
     flexDirection: 'row',
-    gap: 12,
+    gap: 10,
   },
   actionTile: {
     flex: 1,
     borderWidth: 1,
     borderRadius: 20,
-    padding: 16,
+    padding: 12,
     alignItems: 'center',
-    gap: 6,
+    justifyContent: 'center',
+    gap: 4,
     shadowColor: '#0F172A',
     shadowOffset: { width: 0, height: 3 },
     shadowOpacity: 0.04,

@@ -132,6 +132,7 @@ export function SignCameraScreen({
       ? '#4ADE80'
       : 'rgba(255, 255, 255, 0.55)';
 
+  const [trackWidth, setTrackWidth] = useState(220);
   const holdProgressAnim = useRef(new Animated.Value(0)).current;
   const activeHoldWordRef = useRef<string | null>(null);
   const candidateWord = snapshot.candidate?.word ?? null;
@@ -151,7 +152,7 @@ export function SignCameraScreen({
         toValue: 1,
         duration: 500,
         easing: Easing.linear,
-        useNativeDriver: false,
+        useNativeDriver: true,
       }).start();
     }
     return () => {
@@ -159,9 +160,9 @@ export function SignCameraScreen({
     };
   }, [candidateWord, holdProgressAnim]);
 
-  const holdWidthInterpolate = holdProgressAnim.interpolate({
+  const holdTranslateX = holdProgressAnim.interpolate({
     inputRange: [0, 1],
-    outputRange: ['8%', '100%'],
+    outputRange: [-Math.max(100, trackWidth) * 0.92, 0],
   });
 
   return (
@@ -283,13 +284,22 @@ export function SignCameraScreen({
                   {snapshot.candidate.isExperimental ? ` · ${EXPERIMENTAL_WORD_LABEL}` : ''}
                 </Text>
               </View>
-              <View style={styles.confidenceTrack}>
+              <View
+                style={styles.confidenceTrack}
+                onLayout={(e) => {
+                  const w = e.nativeEvent.layout.width;
+                  if (Number.isFinite(w) && w > 0 && Math.abs(w - trackWidth) > 1) {
+                    setTrackWidth(w);
+                  }
+                }}
+              >
                 <Animated.View
                   testID="candidate-progress-fill"
                   style={[
                     styles.confidenceFill,
                     {
-                      width: holdWidthInterpolate,
+                      width: '100%',
+                      transform: [{ translateX: holdTranslateX }],
                       backgroundColor: highContrast ? '#FFD600' : '#60A5FA',
                     },
                   ]}

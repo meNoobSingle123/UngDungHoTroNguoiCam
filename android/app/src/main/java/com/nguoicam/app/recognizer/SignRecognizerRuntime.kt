@@ -38,10 +38,8 @@ import java.nio.ByteOrder
 import java.nio.MappedByteBuffer
 import java.nio.channels.FileChannel
 import java.util.ArrayDeque
-import java.util.concurrent.Callable
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
-import java.util.concurrent.Future
 import java.util.concurrent.atomic.AtomicBoolean
 
 data class SkeletonSnapshot(
@@ -89,12 +87,6 @@ object SignRecognizerRuntime {
   private val mainHandler = Handler(Looper.getMainLooper())
   private val inferenceExecutor: ExecutorService = Executors.newSingleThreadExecutor { r ->
     Thread(r, "handtalk-ai-worker").apply { isDaemon = false }
-  }
-  private val poseExecutor: ExecutorService = Executors.newSingleThreadExecutor { r ->
-    Thread(r, "handtalk-pose-worker").apply { isDaemon = false }
-  }
-  private val handExecutor: ExecutorService = Executors.newSingleThreadExecutor { r ->
-    Thread(r, "handtalk-hand-worker").apply { isDaemon = false }
   }
 
   private val initLock = Any()
@@ -159,7 +151,12 @@ object SignRecognizerRuntime {
         }
         if (sensorTargetRotation != newRot) {
           sensorTargetRotation = newRot
-          analysisUseCase?.targetRotation = newRot
+          if (!isClosingOrStopped.get() && previewActive) {
+            try {
+              analysisUseCase?.targetRotation = newRot
+            } catch (_: Throwable) {
+            }
+          }
         }
       }
     }
@@ -386,10 +383,16 @@ object SignRecognizerRuntime {
           cameraProvider = provider
           provider.unbindAll()
 
-          val selector = if (activeFacing == "back") {
+          val requestedSelector = if (activeFacing == "back") {
             CameraSelector.DEFAULT_BACK_CAMERA
           } else {
             CameraSelector.DEFAULT_FRONT_CAMERA
+          }
+          val selector = when {
+            provider.hasCamera(requestedSelector) -> requestedSelector
+            provider.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA) -> CameraSelector.DEFAULT_BACK_CAMERA
+            provider.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA) -> CameraSelector.DEFAULT_FRONT_CAMERA
+            else -> throw IllegalStateException("Thiết bị không có camera khả dụng.")
           }
 
           val initialRot = getDisplayRotation(currentView, ctx)
@@ -523,8 +526,6 @@ object SignRecognizerRuntime {
   private fun processCameraFrame(imageProxy: ImageProxy) {
     var rawBitmap: Bitmap? = null
     var uprightBitmap: Bitmap? = null
-    var poseFuture: Future<*>? = null
-    var handFuture: Future<*>? = null
     try {
       if (isClosingOrStopped.get() || !desiredRunning || !modelsLoaded) {
         return
@@ -538,6 +539,10 @@ object SignRecognizerRuntime {
       rawBitmap = imageProxy.toBitmap()
       val rot = imageProxy.imageInfo.rotationDegrees
       uprightBitmap = rotateBitmapUprightNoMirror(rawBitmap, rot)
+      if (uprightBitmap !== rawBitmap) {
+        rawBitmap.recycle()
+        rawBitmap = null
+      }
 
       val poseDetector = poseLandmarker ?: return
       val handDetector = handLandmarker ?: return
@@ -548,30 +553,16 @@ object SignRecognizerRuntime {
       val meanLuma = estimateMeanLuma(uprightBitmap)
       val imgW = uprightBitmap.width
       val imgH = uprightBitmap.height
-      val frameBmp = uprightBitmap
 
-      val typedPoseFuture = poseExecutor.submit(Callable {
-        val mpPoseImg = BitmapImageBuilder(frameBmp).build()
-        try {
-          poseDetector.detect(mpPoseImg)
-        } finally {
-          mpPoseImg.close()
-        }
-      })
-      poseFuture = typedPoseFuture
-
-      val typedHandFuture = handExecutor.submit(Callable {
-        val mpHandImg = BitmapImageBuilder(frameBmp).build()
-        try {
-          handDetector.detect(mpHandImg)
-        } finally {
-          mpHandImg.close()
-        }
-      })
-      handFuture = typedHandFuture
-
-      val poseResult = typedPoseFuture.get()
-      val handResult = typedHandFuture.get()
+      // Run Pose and Hand sequentially on a single worker thread so two native threads never lock/share one Bitmap concurrently.
+      val mpImage = BitmapImageBuilder(uprightBitmap).build()
+      val (poseResult, handResult) = try {
+        val pRes = poseDetector.detect(mpImage)
+        val hRes = handDetector.detect(mpImage)
+        pRes to hRes
+      } finally {
+        mpImage.close()
+      }
 
       val poses = ArrayList<FloatArray>(poseResult.landmarks().size)
       for (poseList in poseResult.landmarks()) {
@@ -673,14 +664,6 @@ object SignRecognizerRuntime {
         listener?.onError("Lỗi suy luận AI trên khung hình: ${t.message ?: t.javaClass.simpleName}")
       }
     } finally {
-      try {
-        poseFuture?.get()
-      } catch (_: Throwable) {
-      }
-      try {
-        handFuture?.get()
-      } catch (_: Throwable) {
-      }
       if (uprightBitmap != null && uprightBitmap !== rawBitmap) {
         uprightBitmap.recycle()
       }

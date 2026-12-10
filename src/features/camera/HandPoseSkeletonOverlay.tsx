@@ -39,7 +39,21 @@ function mapNormalizedPoint(
   imgH: number,
   mirrorX: boolean,
   rotationOffsetDeg: number = 0
-): Point2D {
+): Point2D | null {
+  if (
+    !Number.isFinite(normX) ||
+    !Number.isFinite(normY) ||
+    !Number.isFinite(viewW) ||
+    !Number.isFinite(viewH) ||
+    viewW <= 0 ||
+    viewH <= 0 ||
+    !Number.isFinite(imgW) ||
+    !Number.isFinite(imgH) ||
+    imgW <= 0 ||
+    imgH <= 0
+  ) {
+    return null;
+  }
   let rx = normX;
   let ry = normY;
   let effImgW = Math.max(imgW, 1);
@@ -66,10 +80,12 @@ function mapNormalizedPoint(
   const offsetX = (scaledW - viewW) * 0.5;
   const offsetY = (scaledH - viewH) * 0.5;
   const effectiveX = mirrorX ? 1 - rx : rx;
-  return {
-    x: effectiveX * scaledW - offsetX,
-    y: ry * scaledH - offsetY,
-  };
+  const x = effectiveX * scaledW - offsetX;
+  const y = ry * scaledH - offsetY;
+  if (!Number.isFinite(x) || !Number.isFinite(y)) {
+    return null;
+  }
+  return { x, y };
 }
 
 function renderSegment(
@@ -82,10 +98,13 @@ function renderSegment(
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   const length = Math.hypot(dx, dy);
-  if (length < 1) return <View key={key} />;
+  if (!Number.isFinite(length) || length < 1) return <View key={key} />;
   const angleRad = Math.atan2(dy, dx);
   const midX = (a.x + b.x) * 0.5;
   const midY = (a.y + b.y) * 0.5;
+  if (!Number.isFinite(angleRad) || !Number.isFinite(midX) || !Number.isFinite(midY)) {
+    return <View key={key} />;
+  }
   return (
     <View
       key={key}
@@ -116,7 +135,7 @@ function renderHand(
   jointColor: string
 ): React.ReactNode {
   if (!ptsFlat || ptsFlat.length < 42) return null;
-  const pts: Point2D[] = [];
+  const pts: Array<Point2D | null> = [];
   for (let i = 0; i < 21; i += 1) {
     pts.push(
       mapNormalizedPoint(
@@ -133,10 +152,14 @@ function renderHand(
   }
   return (
     <React.Fragment key={prefix}>
-      {HAND_BONE_PAIRS.map(([i, j]) =>
-        renderSegment(`${prefix}-b-${i}-${j}`, pts[i], pts[j], boneColor, 2.5)
-      )}
+      {HAND_BONE_PAIRS.map(([i, j]) => {
+        const pa = pts[i];
+        const pb = pts[j];
+        if (!pa || !pb) return null;
+        return renderSegment(`${prefix}-b-${i}-${j}`, pa, pb, boneColor, 2.5);
+      })}
       {pts.map((pt, idx) => {
+        if (!pt) return null;
         const isTip = idx === 4 || idx === 8 || idx === 12 || idx === 16 || idx === 20;
         const size = idx === 0 ? 10 : isTip ? 8 : 5;
         return (

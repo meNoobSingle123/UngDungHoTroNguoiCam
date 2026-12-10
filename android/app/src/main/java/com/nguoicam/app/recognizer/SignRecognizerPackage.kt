@@ -37,11 +37,11 @@ class SignRecognizerModule(
     val map = Arguments.createMap()
     val arr = Arguments.createArray()
     for (v in logits) {
-      arr.pushDouble(v.toDouble())
+      arr.pushDouble(if (v.isFinite()) v.toDouble() else 0.0)
     }
     map.putArray("logits", arr)
     map.putDouble("tMs", tMs.toDouble())
-    map.putDouble("fps", fps)
+    map.putDouble("fps", if (fps.isFinite()) fps else 0.0)
     map.putBoolean("handPresent", handPresent)
     reactContext
       .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
@@ -54,12 +54,12 @@ class SignRecognizerModule(
     map.putString("facing", snapshot.facing)
     map.putInt("imgWidth", snapshot.imgWidth)
     map.putInt("imgHeight", snapshot.imgHeight)
-    map.putDouble("meanLuma", snapshot.meanLuma)
+    map.putDouble("meanLuma", if (snapshot.meanLuma.isFinite()) snapshot.meanLuma else 128.0)
     map.putInt("rotationOffsetDeg", snapshot.rotationOffsetDeg)
 
     fun toDoubleArray(src: FloatArray?) = Arguments.createArray().also { out ->
       if (src != null) {
-        for (v in src) out.pushDouble(v.toDouble())
+        for (v in src) out.pushDouble(if (v.isFinite()) v.toDouble() else 0.0)
       }
     }
 
@@ -120,10 +120,13 @@ class SignRecognizerModule(
   fun setCameraOrientationUnlocked(unlocked: Boolean) {
     val activity = reactContext.currentActivity ?: return
     activity.runOnUiThread {
-      activity.requestedOrientation = if (unlocked) {
-        ActivityInfo.SCREEN_ORIENTATION_SENSOR
-      } else {
-        ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+      try {
+        activity.requestedOrientation = if (unlocked) {
+          ActivityInfo.SCREEN_ORIENTATION_SENSOR
+        } else {
+          ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        }
+      } catch (_: Throwable) {
       }
     }
   }

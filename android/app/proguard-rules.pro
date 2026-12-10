@@ -35,6 +35,8 @@
 # Google AI Edge LiteRT (TensorFlow Lite Interpreter & JNI)
 -keep class org.tensorflow.lite.** { *; }
 -dontwarn org.tensorflow.lite.**
+-keep class com.google.ai.edge.** { *; }
+-dontwarn com.google.ai.edge.**
 
 # AutoValue & Protobuf javalite (MediaPipe containers)
 -keep class com.google.protobuf.** { *; }
@@ -49,4 +51,5 @@
 
 # CameraX config providers
 -keep class androidx.camera.** { *; }
+-keep class androidx.camera.camera2.** { *; }
 -keepclassmembers class * implements androidx.camera.core.CameraXConfig$Provider { *; }
