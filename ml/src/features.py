@@ -154,14 +154,97 @@ def finalize_temporal_262(seq: np.ndarray) -> np.ndarray:
     return np.nan_to_num(arr, nan=0.0, posinf=COORD_CLIP, neginf=-COORD_CLIP).astype(np.float32)
 
 
+def _interp_static_pair(f0: np.ndarray, f1: np.ndarray, alpha: float) -> np.ndarray:
+    """Linearly interpolate continuous landmarks between two static 262-dim frames.
+
+    Never interpolates a present landmark with zeros (missing hand or cut-off hip).
+    Matches Kotlin `FeatureExtractor262.interpStaticPair` 1:1.
+    """
+    if alpha <= 1e-6:
+        return f0.copy()
+    if alpha >= 1.0 - 1e-6:
+        return f1.copy()
+
+    w0 = np.float32(1.0 - alpha)
+    w1 = np.float32(alpha)
+    nearest = f0 if alpha < 0.5 else f1
+    out = np.zeros(FEATURE_DIM, dtype=np.float32)
+
+    # Left hand [0..62] + has_l [258]
+    if f0[258] > 0.5 and f1[258] > 0.5:
+        out[0:63] = w0 * f0[0:63] + w1 * f1[0:63]
+        out[258] = 1.0
+    else:
+        out[0:63] = nearest[0:63]
+        out[258] = nearest[258]
+
+    # Right hand [63..125] + has_r [259]
+    if f0[259] > 0.5 and f1[259] > 0.5:
+        out[63:126] = w0 * f0[63:126] + w1 * f1[63:126]
+        out[259] = 1.0
+    else:
+        out[63:126] = nearest[63:126]
+        out[259] = nearest[259]
+
+    # Upper pose [126..158] (11 joints x 3) + has_p [260] + pose_score [261]
+    if f0[260] > 0.5 and f1[260] > 0.5:
+        for j in range(len(UPPER_POSE_INDICES)):
+            off = 126 + j * 3
+            p0_ok = (abs(float(f0[off])) + abs(float(f0[off + 1])) + abs(float(f0[off + 2]))) > 1e-6
+            p1_ok = (abs(float(f1[off])) + abs(float(f1[off + 1])) + abs(float(f1[off + 2]))) > 1e-6
+            if p0_ok and p1_ok:
+                out[off : off + 3] = w0 * f0[off : off + 3] + w1 * f1[off : off + 3]
+            else:
+                out[off : off + 3] = nearest[off : off + 3]
+        out[260] = 1.0
+        out[261] = float(w0 * f0[261] + w1 * f1[261])
+    else:
+        out[126:159] = nearest[126:159]
+        out[260] = nearest[260]
+        out[261] = nearest[261]
+
+    return out
+
+
+def resample_static_frames_linear(
+    static_frames: Sequence[np.ndarray],
+    target_steps: int = WINDOW_STEPS,
+) -> np.ndarray:
+    """Resample variable-length static 262-dim frames to (target_steps, 262) via linear interpolation.
+
+    Prevents zero-velocity quantization artifacts when live mobile cameras run at 8-15 FPS.
+    """
+    n = len(static_frames)
+    if n == 0:
+        return np.zeros((target_steps, FEATURE_DIM), dtype=np.float32)
+
+    if n == 1 or target_steps <= 1:
+        f0 = np.asarray(static_frames[0], dtype=np.float32)
+        sampled = np.repeat(f0[None, :], target_steps, axis=0)
+        return finalize_temporal_262(sampled)
+
+    sampled = np.zeros((target_steps, FEATURE_DIM), dtype=np.float32)
+    denom = float(target_steps - 1)
+    for t in range(target_steps):
+        pos = (float(t) * float(n - 1)) / denom
+        i0 = min(max(int(math.floor(pos)), 0), n - 1)
+        i1 = min(i0 + 1, n - 1)
+        alpha = pos - float(i0)
+        sampled[t] = _interp_static_pair(
+            np.asarray(static_frames[i0], dtype=np.float32),
+            np.asarray(static_frames[i1], dtype=np.float32),
+            alpha,
+        )
+    return finalize_temporal_262(sampled)
+
+
 def build_sequence_30x262(
     selections: Sequence[PrimaryFrameSelection],
     target_steps: int = WINDOW_STEPS,
 ) -> np.ndarray:
-    """Resample variable-length frame selections uniformly to (30, 262)."""
+    """Resample variable-length frame selections smoothly to (30, 262) using linear interpolation."""
     if len(selections) == 0:
         return np.zeros((target_steps, FEATURE_DIM), dtype=np.float32)
 
-    indices = np.round(np.linspace(0, len(selections) - 1, target_steps)).astype(int)
-    sampled = np.stack([extract_static_frame_262(selections[int(i)]) for i in indices], axis=0)
-    return finalize_temporal_262(sampled)
+    static_frames = [extract_static_frame_262(sel) for sel in selections]
+    return resample_static_frames_linear(static_frames, target_steps=target_steps)

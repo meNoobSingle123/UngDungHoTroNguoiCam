@@ -1,6 +1,7 @@
 package com.nguoicam.app.recognizer
 
-import kotlin.math.roundToInt
+import kotlin.math.abs
+import kotlin.math.floor
 import kotlin.math.sqrt
 
 /**
@@ -145,8 +146,81 @@ object FeatureExtractor262 {
     return out
   }
 
+  private fun interpStaticPair(
+    f0: FloatArray,
+    f1: FloatArray,
+    alpha: Float,
+    dst: FloatArray,
+    dstOff: Int,
+  ) {
+    if (alpha <= 1e-6f) {
+      System.arraycopy(f0, 0, dst, dstOff, FEATURE_DIM)
+      return
+    }
+    if (alpha >= 1.0f - 1e-6f) {
+      System.arraycopy(f1, 0, dst, dstOff, FEATURE_DIM)
+      return
+    }
+
+    val w0 = 1.0f - alpha
+    val w1 = alpha
+    val nearest = if (alpha < 0.5f) f0 else f1
+
+    // Zero destination row before populating interpolated segments
+    for (k in 0 until FEATURE_DIM) {
+      dst[dstOff + k] = 0.0f
+    }
+
+    // Left hand [0..62] + has_l [258]
+    if (f0[258] > 0.5f && f1[258] > 0.5f) {
+      for (k in 0 until 63) {
+        dst[dstOff + k] = w0 * f0[k] + w1 * f1[k]
+      }
+      dst[dstOff + 258] = 1.0f
+    } else {
+      System.arraycopy(nearest, 0, dst, dstOff, 63)
+      dst[dstOff + 258] = nearest[258]
+    }
+
+    // Right hand [63..125] + has_r [259]
+    if (f0[259] > 0.5f && f1[259] > 0.5f) {
+      for (k in 63 until 126) {
+        dst[dstOff + k] = w0 * f0[k] + w1 * f1[k]
+      }
+      dst[dstOff + 259] = 1.0f
+    } else {
+      System.arraycopy(nearest, 63, dst, dstOff + 63, 63)
+      dst[dstOff + 259] = nearest[259]
+    }
+
+    // Upper pose [126..158] (11 joints x 3) + has_p [260] + pose_score [261]
+    if (f0[260] > 0.5f && f1[260] > 0.5f) {
+      for (j in UPPER_POSE_INDICES.indices) {
+        val off = 126 + j * 3
+        val p0Ok = (abs(f0[off]) + abs(f0[off + 1]) + abs(f0[off + 2])) > 1e-6f
+        val p1Ok = (abs(f1[off]) + abs(f1[off + 1]) + abs(f1[off + 2])) > 1e-6f
+        if (p0Ok && p1Ok) {
+          dst[dstOff + off] = w0 * f0[off] + w1 * f1[off]
+          dst[dstOff + off + 1] = w0 * f0[off + 1] + w1 * f1[off + 1]
+          dst[dstOff + off + 2] = w0 * f0[off + 2] + w1 * f1[off + 2]
+        } else {
+          dst[dstOff + off] = nearest[off]
+          dst[dstOff + off + 1] = nearest[off + 1]
+          dst[dstOff + off + 2] = nearest[off + 2]
+        }
+      }
+      dst[dstOff + 260] = 1.0f
+      dst[dstOff + 261] = w0 * f0[261] + w1 * f1[261]
+    } else {
+      System.arraycopy(nearest, 126, dst, dstOff + 126, 33)
+      dst[dstOff + 260] = nearest[260]
+      dst[dstOff + 261] = nearest[261]
+    }
+  }
+
   /**
-   * Resample `staticFrames` uniformly to `steps` (`30`) rows of `262` floats and compute
+   * Resample `staticFrames` smoothly to `steps` (`30`) rows of `262` floats via linear interpolation
+   * (1:1 parity with `ml/src/features.py:resample_static_frames_linear`) and compute
    * temporal 2D velocities (`159..248`) and semantic distances (`249..257`).
    */
   fun buildResampledSequence(staticFrames: List<FloatArray>, steps: Int = WINDOW_STEPS): FloatArray {
@@ -154,15 +228,22 @@ object FeatureExtractor262 {
     val n = staticFrames.size
     if (n == 0) return flat
 
-    for (t in 0 until steps) {
-      val srcIdx = if (n == 1 || steps <= 1) {
-        0
-      } else {
-        ((t.toDouble() * (n - 1).toDouble()) / (steps - 1).toDouble()).roundToInt().coerceIn(0, n - 1)
+    if (n == 1 || steps <= 1) {
+      val f0 = staticFrames[0]
+      for (t in 0 until steps) {
+        System.arraycopy(f0, 0, flat, t * FEATURE_DIM, FEATURE_DIM)
       }
-      val src = staticFrames[srcIdx]
-      val dstOff = t * FEATURE_DIM
-      System.arraycopy(src, 0, flat, dstOff, FEATURE_DIM)
+      finalizeTemporal262Flat(flat, steps)
+      return flat
+    }
+
+    val denom = (steps - 1).toDouble()
+    for (t in 0 until steps) {
+      val pos = (t.toDouble() * (n - 1).toDouble()) / denom
+      val i0 = floor(pos).toInt().coerceIn(0, n - 1)
+      val i1 = minOf(i0 + 1, n - 1)
+      val alpha = (pos - i0.toDouble()).toFloat()
+      interpStaticPair(staticFrames[i0], staticFrames[i1], alpha, flat, t * FEATURE_DIM)
     }
 
     finalizeTemporal262Flat(flat, steps)

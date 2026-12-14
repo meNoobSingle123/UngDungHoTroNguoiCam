@@ -90,6 +90,34 @@ interface PendingDelete {
   expiresAtMs: number;
 }
 
+/**
+ * Generates an RFC4122-shaped UUID v4 that works on both Node/Web and React Native Hermes
+ * (where global `crypto` is unavailable by default).
+ */
+export function createHermesSafeUuid(): string {
+  const g = globalThis as { crypto?: { randomUUID?: () => string } };
+  if (typeof g.crypto?.randomUUID === 'function') {
+    return g.crypto.randomUUID();
+  }
+  const hex = '0123456789abcdef';
+  const timeHex = Date.now().toString(16).padStart(12, '0').slice(-12);
+  let out = '';
+  for (let i = 0; i < 36; i += 1) {
+    if (i === 8 || i === 13 || i === 18 || i === 23) {
+      out += '-';
+    } else if (i === 14) {
+      out += '4';
+    } else if (i === 19) {
+      out += hex[(Math.floor(Math.random() * 4) + 8) & 0xf];
+    } else if (i < 8) {
+      out += timeHex[i] ?? hex[Math.floor(Math.random() * 16)];
+    } else {
+      out += hex[Math.floor(Math.random() * 16)];
+    }
+  }
+  return out;
+}
+
 export class CardStore {
   private readonly cards = new Map<string, CardRecord>();
   private readonly outbox: OutboxOp[] = [];
@@ -100,7 +128,7 @@ export class CardStore {
 
   constructor(options: CardStoreOptions) {
     this.syncEnabled = options.syncEnabled;
-    this.generateId = options.generateId ?? (() => crypto.randomUUID());
+    this.generateId = options.generateId ?? createHermesSafeUuid;
 
     for (const seed of options.defaultCards) {
       if (seed.content.length > MAX_CARD_CONTENT_LENGTH) {

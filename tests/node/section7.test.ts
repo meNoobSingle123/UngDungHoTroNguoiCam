@@ -105,22 +105,27 @@ describe('Section 7.3 sentence-templates & @sign/sentence-builder (U-08)', () =>
     }
   });
 
-  it('passes all 8 U-08 specification test cases', () => {
+  it('passes all core & expanded 20-word combinable sentence test cases without duplicate patterns', () => {
     const cases: Array<{
       words: WordId[];
       modifier: SentenceModifier;
       expected: string | null;
     }> = [
       { words: ['toi', 'muon', 'an'], modifier: 'none', expected: 'Tôi muốn ăn.' },
+      { words: ['toi', 'muon', 'an', 'pho'], modifier: 'none', expected: 'Tôi muốn ăn phở.' },
+      { words: ['cho', 'toi', 'mua', 'pho'], modifier: 'none', expected: 'Cho tôi mua phở.' },
       { words: ['toi', 'mua', 'nuoc'], modifier: 'none', expected: 'Tôi muốn mua nước.' },
       { words: ['toi', 'nuoc', 'mua'], modifier: 'none', expected: 'Tôi muốn mua nước.' },
-      { words: ['tien', 'bao_nhieu'], modifier: 'none', expected: 'Bao nhiêu tiền?' },
+      { words: ['cho', 'toi', 'nuoc'], modifier: 'none', expected: 'Tôi muốn uống nước.' },
+      { words: ['toi', 'khong_can', 'an'], modifier: 'none', expected: 'Tôi không cần ăn.' },
+      { words: ['toi', 'di', 'benh_vien'], modifier: 'none', expected: 'Tôi cần đi bệnh viện.' },
       { words: ['toi', 'dau'], modifier: 'urgent', expected: 'Tôi đau nhiều lắm!' },
       {
         words: ['bac_si', 'giup_do'],
         modifier: 'question',
         expected: 'Xin hãy giúp tôi gọi bác sĩ?',
       },
+      { words: ['toi', 'can', 'bac_si'], modifier: 'none', expected: 'Xin hãy giúp tôi gọi bác sĩ.' },
       { words: ['muon', 'toi', 'an'], modifier: 'none', expected: null },
       { words: [], modifier: 'none', expected: null },
     ];
@@ -133,16 +138,33 @@ describe('Section 7.3 sentence-templates & @sign/sentence-builder (U-08)', () =>
         `Failed for [${c.words.join(', ')}] (${c.modifier})`
       );
     }
+
+    // Ensure every one of the 20 contract words participates in >= 1 template and no duplicate patterns exist
+    const coveredWords = new Set<WordId>();
+    const seenPatterns = new Set<string>();
+    for (const tpl of SENTENCE_TEMPLATES) {
+      for (const pat of tpl.patterns) {
+        const key = pat.join('>');
+        assert.ok(!seenPatterns.has(key), `Duplicate sentence pattern "${key}" in ${tpl.id}`);
+        seenPatterns.add(key);
+        for (const w of pat) {
+          coveredWords.add(w);
+        }
+      }
+    }
+    for (const w of WORD_IDS) {
+      assert.ok(coveredWords.has(w), `WordId "${w}" is not covered by any sentence template`);
+    }
   });
 
   it('handles base question/urgent punctuation cleanly across remaining templates', () => {
     assert.deepEqual(buildSentence(['toi', 'dau'], 'none'), { text: 'Tôi bị đau.' });
     assert.deepEqual(buildSentence(['toi', 'dau'], 'question'), { text: 'Tôi bị đau?' });
-    assert.deepEqual(buildSentence(['bao_nhieu', 'tien'], 'question'), {
-      text: 'Bao nhiêu tiền?',
+    assert.deepEqual(buildSentence(['toi', 'di', 'benh_vien'], 'question'), {
+      text: 'Tôi cần đi bệnh viện?',
     });
-    assert.deepEqual(buildSentence(['bao_nhieu', 'tien'], 'urgent'), {
-      text: 'Bao nhiêu tiền!',
+    assert.deepEqual(buildSentence(['toi', 'dau', 'benh_vien'], 'urgent'), {
+      text: 'Tôi bị đau, xin đưa tôi đến bệnh viện!',
     });
     assert.deepEqual(buildSentence(['xin_chao'], 'none'), { text: 'Xin chào.' });
   });
@@ -279,22 +301,25 @@ describe('Honesty & Play Store compliance invariants (Rules 11, 12, 14, 15)', ()
     assert.ok(VI_STRINGS.dictionary.saveToCardsSuccess.length > 0);
   });
 
-  it('cites verified QIPEDC South and common video codes for the 8 aligned words', async () => {
+  it('cites verified QIPEDC South and common video codes for the aligned words', async () => {
     const { WORD_DETAILS_MAP } = await import('../../src/features/dictionary/dictionaryDetails.ts');
     const expectedCodes: Partial<Record<WordId, string>> = {
       xin_chao: 'W00489',
       xin_loi: 'W03990',
-      ban: 'W00110N',
       muon: 'W02221N',
-      bao_nhieu: 'W00147',
       giup_do: 'W01497N',
       di: 'W01190',
-      doi: 'W01304N',
     };
     for (const [wid, code] of Object.entries(expectedCodes) as Array<[WordId, string]>) {
       assert.ok(
         WORD_DETAILS_MAP[wid].notes.includes(code),
         `Word ${wid} notes should cite verified QIPEDC code ${code}`
+      );
+    }
+    for (const newWid of ['cho', 'khong_can', 'can', 'pho', 'benh_vien'] as const) {
+      assert.ok(
+        WORD_DETAILS_MAP[newWid].notes.includes('Nguyên mẫu tham chiếu'),
+        `New word ${newWid} must honestly mark reference prototype status`
       );
     }
   });

@@ -17,6 +17,7 @@ from ml.src.dataset import (
     group_kfold_splits,
     mirror_sequence_262,
     signer_independent_split,
+    synthesize_hard_none_samples,
 )
 from ml.src.features import FEATURE_DIM, WINDOW_STEPS, build_sequence_30x262
 from ml.src.model import (
@@ -214,7 +215,10 @@ class MlPipelineTests(unittest.TestCase):
         op = evaluate_decoder_operating_point(probs, val_labels, none_index=0, threshold=0.80, margin=0.20)
         self.assertGreaterEqual(op["acceptedWordPrecision"], 0.99)
         self.assertEqual(op["noneFalsePositiveRate"], 0.0)
-        self.assertEqual(set(SUPPORTED_BACKBONES), {"tcn_bigru", "tcn_only", "bigru_only"})
+        self.assertEqual(
+            set(SUPPORTED_BACKBONES),
+            {"conformer", "mstcn_transformer", "part_fusion_net", "tcn_bigru", "bigru_only", "tcn_only"},
+        )
 
         # Verify false-positive tracking when a `none` sample has overconfident wrong logit
         bad_probs = np.zeros((2, len(labels)), dtype=np.float32)
@@ -430,8 +434,13 @@ class MlPipelineTests(unittest.TestCase):
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
 
-        self.assertEqual(len(mod.VSL_V2_GLOSS_TO_WORD), 15)
+        self.assertEqual(len(mod.VSL_V2_GLOSS_TO_WORD), 20)
         self.assertEqual(mod.VSL_V2_GLOSS_TO_WORD["Giúp đỡ"], "giup_do")
+        self.assertEqual(mod.VSL_V2_GLOSS_TO_WORD["Phở"], "pho")
+        self.assertEqual(mod.VSL_V2_GLOSS_TO_WORD["Bệnh viện"], "benh_vien")
+        self.assertEqual(mod.VSL_V2_GLOSS_TO_WORD["Không cần"], "khong_can")
+        self.assertEqual(mod.VSL_V2_GLOSS_TO_WORD["Cho"], "cho")
+        self.assertEqual(mod.VSL_V2_GLOSS_TO_WORD["Cần"], "can")
         self.assertNotIn("Giúp", mod.VSL_V2_GLOSS_TO_WORD)
 
         white_frame = np.full((16, 16, 3), 255, dtype=np.uint8)
@@ -482,7 +491,8 @@ class MlPipelineTests(unittest.TestCase):
         cfg = json.loads((Path(__file__).resolve().parents[1] / "config/vsl_hcm_v1.json").read_text(encoding="utf-8"))
         labels = list(cfg["labels"])
         active_idx = [labels.index(w) for w in cfg["stages"]["stage2"]]
-        missing_words = {"ban", "khong", "bao_nhieu", "tien", "doi"}
+        # Simulate a partial dataset missing 2 words to verify graceful masking & solo raw merge
+        missing_words = {"cho", "benh_vien"}
         present_idx = [i for i in active_idx if labels[i] not in missing_words]
 
         signers_list = []
@@ -518,10 +528,10 @@ class MlPipelineTests(unittest.TestCase):
         self.assertEqual(trained_idx, present_idx)
         self.assertFalse(meta["groupKFoldEligible"])
 
-        # Case B: Merge 1 solo self-recorded signer with missing word `ban` -> Train-only, no leakage
-        ban_idx = labels.index("ban")
+        # Case B: Merge 1 solo self-recorded signer with missing word `cho` -> Train-only, no leakage
+        cho_idx = labels.index("cho")
         s_solo = np.concatenate([signers, np.array(["signer_01", "signer_01"], dtype=str)])
-        y_solo = np.concatenate([y, np.array([ban_idx, ban_idx], dtype=np.int64)])
+        y_solo = np.concatenate([y, np.array([cho_idx, cho_idx], dtype=np.int64)])
         h_solo = np.concatenate([hints, np.array(["", ""], dtype=str)])
         tr_b, va_b, te_b, trained_b, meta_b = mod.prepare_dataset_splits_and_active_classes(
             signers=s_solo,
@@ -536,11 +546,11 @@ class MlPipelineTests(unittest.TestCase):
         self.assertTrue(raw_solo_idx.isdisjoint(set(va_b.tolist())))
         self.assertTrue(raw_solo_idx.isdisjoint(set(te_b.tolist())))
         self.assertEqual(meta_b["rawClipsInTrainOnly"], 2)
-        self.assertIn(ban_idx, trained_b)
+        self.assertIn(cho_idx, trained_b)
 
         # Case C: Merge >= 3 self-recorded signers -> raw signers split signer-independently + vsl2_test locked
         extra_s = np.array(["signer_01", "signer_02", "signer_03", "signer_04"], dtype=str)
-        extra_y = np.full(4, ban_idx, dtype=np.int64)
+        extra_y = np.full(4, cho_idx, dtype=np.int64)
         extra_h = np.full(4, "", dtype=str)
         tr_c, va_c, te_c, trained_c, meta_c = mod.prepare_dataset_splits_and_active_classes(
             signers=np.concatenate([signers, extra_s]),
@@ -555,7 +565,7 @@ class MlPipelineTests(unittest.TestCase):
         raw_tr_s = set(np.concatenate([signers, extra_s])[tr_c][np.isin(tr_c, range(len(signers), len(signers) + 4))].tolist())
         raw_te_s = set(np.concatenate([signers, extra_s])[te_c][np.isin(te_c, range(len(signers), len(signers) + 4))].tolist())
         self.assertTrue(raw_tr_s.isdisjoint(raw_te_s))
-        self.assertIn(ban_idx, trained_c)
+        self.assertIn(cho_idx, trained_c)
 
     def test_kaggle_notebook_uses_shallow_lookup_and_guards_skipped_kfold(self) -> None:
         import json
@@ -691,11 +701,196 @@ class MlPipelineTests(unittest.TestCase):
         self.assertIn("dropout=0.0, recurrent_dropout=0.0", model_src)
         self.assertIn("build_stateless_calibrated_inference_model", model_src)
         self.assertIn("quantize: bool = False", model_src)
+        self.assertIn("strict_builtins: bool = True", model_src)
+        self.assertIn("def _mobile_mhsa_1d(", model_src)
+        self.assertNotIn("layers.MultiHeadAttention(", model_src)
         extract_src = (Path(__file__).resolve().parents[1] / "scripts/02_extract_videos.py").read_text(encoding="utf-8")
         self.assertIn("sample_stride", extract_src)
         nb_src = (Path(__file__).resolve().parents[1] / "notebooks/HandTalk_VSL_HCM_Kaggle_Train.ipynb").read_text(encoding="utf-8")
-        self.assertIn("TFLite 3/3 backbones OK", nb_src)
+        self.assertIn("TFLite", nb_src)
+        self.assertIn("strict_builtins=True", nb_src)
         self.assertIn("FORCE_REEXTRACT", nb_src)
+
+        spec_cw = importlib.util.spec_from_file_location(
+            "train_and_eval_cw", REPO_ROOT / "ml/scripts/03_train_and_eval.py"
+        )
+        assert spec_cw is not None and spec_cw.loader is not None
+        tmod_cw = importlib.util.module_from_spec(spec_cw)
+        spec_cw.loader.exec_module(tmod_cw)
+        y_imb = np.array([0] * 200 + [1] * 20 + [2] * 100, dtype=np.int64)
+        cw = tmod_cw._compute_balanced_class_weights(y_imb, num_classes=5, active_idx=[0, 1, 2], none_idx=0)
+        self.assertGreaterEqual(cw[0], 1.25)
+        self.assertLessEqual(cw[1], 3.0)
+        self.assertEqual(cw[3], 0.0)
+
+    def test_linear_resampling_preserves_smooth_velocity_and_hard_none_report(self) -> None:
+        # Simulate 10 FPS mobile camera moving hand smoothly upward over 10 frames
+        tracker = PrimarySignerTracker()
+        sels = []
+        for k in range(10):
+            dy = k * 0.01
+            p = _make_pose(center_x=0.50, center_y=0.45, shoulder_w=0.26, wrist_l=(0.64, 0.56 - dy), wrist_r=(0.36, 0.56))
+            h = [
+                DetectedHand(_make_hand((0.63, 0.56 - dy)), "left", 0.95),
+                DetectedHand(_make_hand((0.37, 0.56)), "right", 0.95),
+            ]
+            sels.append(tracker.process_frame([p], h))
+
+        seq = build_sequence_30x262(sels, target_steps=30)
+        # Every single temporal step t=1..29 must carry smooth non-zero left-hand y velocity (index 160),
+        # eliminating the 67%-zero quantization bug of nearest-neighbor resampling.
+        vel_ly = seq[1:, 160]
+        self.assertTrue(np.all(vel_ly < -1e-4), msg=f"Expected smooth negative velocity, got {vel_ly[:10]}")
+        np.testing.assert_allclose(vel_ly, vel_ly[0], atol=1e-4)
+
+        # Missing hand on frame 5 must never be interpolated toward (0,0,0)
+        sels_drop = list(sels)
+        p5 = _make_pose(center_x=0.50, center_y=0.45, shoulder_w=0.26, wrist_l=(0.64, 0.51), wrist_r=(0.36, 0.56))
+        sels_drop[5] = tracker.process_frame([p5], [DetectedHand(_make_hand((0.37, 0.56)), "right", 0.95)])
+        seq_drop = build_sequence_30x262(sels_drop, target_steps=30)
+        # Wherever has_l==1, normalized left wrist x should stay near +0.50 (never pulled halfway toward 0)
+        lh_present_steps = seq_drop[:, 258] > 0.5
+        self.assertTrue(np.all(seq_drop[lh_present_steps, 0] > 0.35))
+
+        # Synthesized hard-negative `none` samples must be finite and labeled 0
+        X_base = np.stack([seq, seq], axis=0)
+        y_base = np.array([1, 2], dtype=np.int64)
+        X_neg, y_neg = synthesize_hard_none_samples(X_base, y_base, none_index=0, target_count=12, seed=7)
+        self.assertEqual(X_neg.shape, (12, 30, 262))
+        self.assertTrue(np.all(y_neg == 0))
+        self.assertTrue(np.isfinite(X_neg).all())
+
+        # Verify model comparison markdown & csv export
+        spec = importlib.util.spec_from_file_location(
+            "train_and_eval_cmp", REPO_ROOT / "ml/scripts/03_train_and_eval.py"
+        )
+        assert spec is not None and spec.loader is not None
+        tmod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(tmod)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            md_path = tmod._write_model_comparison_report(
+                leaderboard_summary=[
+                    {
+                        "backbone": "conformer",
+                        "params": 480000,
+                        "epochsTrained": 65,
+                        "bestValAcc": 0.95,
+                        "testAcc": 0.94,
+                        "testMacroF1": 0.935,
+                        "tfliteKB": 850.0,
+                        "latencyMs": {"p50Ms": 1.1, "p95Ms": 1.4},
+                        "trainSeconds": 180.0,
+                        "compositeScore": 0.93,
+                        "operatingPoint": {
+                            "acceptedWordPrecision": 0.99,
+                            "wordAcceptRate": 0.92,
+                            "noneFalsePositiveRate": 0.05,
+                            "expectedCalibrationError": 0.015,
+                        },
+                    },
+                    {
+                        "backbone": "tcn_only",
+                        "params": 357000,
+                        "epochsTrained": 40,
+                        "bestValAcc": 0.91,
+                        "testAcc": 0.85,
+                        "testMacroF1": 0.86,
+                        "tfliteKB": 390.0,
+                        "latencyMs": {"p50Ms": 0.3, "p95Ms": 0.35},
+                        "trainSeconds": 50.0,
+                        "compositeScore": 0.84,
+                        "operatingPoint": {
+                            "acceptedWordPrecision": 0.96,
+                            "wordAcceptRate": 0.88,
+                            "noneFalsePositiveRate": 0.20,
+                            "expectedCalibrationError": 0.05,
+                        },
+                    },
+                ],
+                out_dir=Path(tmpdir),
+                stage="stage2",
+                split_mode="vsl2_manifest",
+            )
+            txt = md_path.read_text(encoding="utf-8")
+            self.assertIn("`conformer` **(CHỌN)**", txt)
+            self.assertIn("`tcn_only`", txt)
+            self.assertTrue((Path(tmpdir) / "model_comparison.csv").is_file())
+
+    def test_tflite_parity_guard_allows_sub_1e3_tie_and_rejects_real_drift(self) -> None:
+        spec = importlib.util.spec_from_file_location(
+            "export_bundle_mod", REPO_ROOT / "ml/scripts/04_export_bundle.py"
+        )
+        assert spec is not None and spec.loader is not None
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        # 100 samples: 99 identical + 1 borderline float32 tie (margin 2e-5) -> must pass
+        k_logits = np.zeros((100, 21), dtype=np.float32)
+        k_logits[:, 1] = 3.0
+        k_logits[0, 1] = 1.00001
+        k_logits[0, 2] = 0.99999
+        t_logits = k_logits.copy()
+        t_logits[0, 1] = 0.99998
+        t_logits[0, 2] = 1.00002
+
+        parity, max_diff, non_tie = mod.verify_tflite_vs_keras_parity(k_logits, t_logits)
+        self.assertAlmostEqual(parity, 0.99, places=4)
+        self.assertLess(max_diff, 1e-3)
+        self.assertEqual(non_tie, 0)
+
+        # Real drift on a confident sample (margin 3.0) -> must fail hard
+        bad_t = k_logits.copy()
+        bad_t[5, 3] = 5.0
+        with self.assertRaises(SystemExit):
+            mod.verify_tflite_vs_keras_parity(k_logits, bad_t)
+
+        # Verify GPU session cleanup & Android-ready notebook guards
+        train_src = (REPO_ROOT / "ml/scripts/03_train_and_eval.py").read_text(encoding="utf-8")
+        self.assertIn("tf.keras.backend.clear_session()", train_src)
+        self.assertIn('with tf.device("/CPU:0"):', train_src)
+        nb_src = (REPO_ROOT / "ml/notebooks/HandTalk_VSL_HCM_Kaggle_Train.ipynb").read_text(encoding="utf-8")
+        self.assertIn("_natural_ver_key", nb_src)
+        self.assertIn("[ANDROID-READY VERIFIED]", nb_src)
+        self.assertNotIn("golden.json", nb_src)
+        self.assertIn("frames_in.npz", nb_src)
+
+    def test_resting_hand_dropout_supports_one_handed_signs_without_corrupting_two_handed_signs(self) -> None:
+        from ml.src.dataset import augment_sequence_262
+
+        # 1-handed sign (right hand moves up to mouth y: 1.4 -> -0.4; left hand rests low at y=1.35)
+        one_hand_seq = np.zeros((30, 262), dtype=np.float32)
+        one_hand_seq[:, 258] = 1.0
+        one_hand_seq[:, 259] = 1.0
+        one_hand_seq[:, 260] = 1.0
+        one_hand_seq[:, 261] = 0.95
+        one_hand_seq[:, 0] = 0.65
+        one_hand_seq[:, 1] = 1.35
+        one_hand_seq[:, 63] = -0.35
+        one_hand_seq[:, 64] = np.linspace(1.4, -0.4, 30, dtype=np.float32)
+
+        aug_1h = augment_sequence_262(
+            one_hand_seq,
+            np.random.default_rng(7),
+            allow_mirror=False,
+            hand_drop_prob=0.0,
+            resting_hand_drop_prob=1.0,
+        )
+        self.assertEqual(float(np.sum(aug_1h[:, 258])), 0.0)
+        self.assertEqual(float(np.sum(aug_1h[:, 259])), 30.0)
+
+        # 2-handed active sign (both hands move strongly around chest y=0.2) -> must keep BOTH hands
+        two_hand_seq = one_hand_seq.copy()
+        two_hand_seq[:, 0] = np.linspace(0.6, 0.1, 30, dtype=np.float32)
+        two_hand_seq[:, 1] = np.linspace(0.5, 0.0, 30, dtype=np.float32)
+        aug_2h = augment_sequence_262(
+            two_hand_seq,
+            np.random.default_rng(7),
+            allow_mirror=False,
+            hand_drop_prob=0.0,
+            resting_hand_drop_prob=1.0,
+        )
+        self.assertEqual(float(np.sum(aug_2h[:, 258])), 30.0)
+        self.assertEqual(float(np.sum(aug_2h[:, 259])), 30.0)
 
 
 if __name__ == "__main__":

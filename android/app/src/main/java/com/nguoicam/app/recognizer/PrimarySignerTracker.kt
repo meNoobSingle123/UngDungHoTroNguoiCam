@@ -7,14 +7,66 @@ data class PrimarySignerConfig(
   val numPoses: Int = 3,
   val numHands: Int = 4,
   val minPoseVisibility: Float = 0.35f,
-  val minShoulderWidth: Float = 0.08f,
+  val minShoulderWidth: Float = 0.06f,
   val centerTargetX: Float = 0.50f,
   val centerTargetY: Float = 0.45f,
   val trackingHysteresisMaxJump: Float = 0.18f,
   val wristMatchRadiusTorsoRatio: Float = 0.55f,
+  val soloWristMatchRadiusTorsoRatio: Float = 1.15f,
   val minWristVisibility: Float = 0.25f,
   val maxLostFramesBeforeUnlock: Int = 8,
 )
+
+/**
+ * Converts MediaPipe normalized image coordinates ([0..1] in WxH) to isotropic square space
+ * matching 1:1 square training videos (`vsl-v2` 224x224) so Portrait (3:4, 9:16) and Landscape
+ * (4:3, 16:9) cameras never squash or stretch vertical hand coordinates/velocities.
+ */
+object IsotropicSquareCoords {
+  fun poseToSquare(pose4: FloatArray, imgW: Int, imgH: Int): FloatArray {
+    if (imgW <= 0 || imgH <= 0 || imgW == imgH) return pose4
+    val maxDim = maxOf(imgW, imgH).toFloat()
+    val scaleX = imgW.toFloat() / maxDim
+    val scaleY = imgH.toFloat() / maxDim
+    val out = pose4.copyOf()
+    val count = out.size / 4
+    for (i in 0 until count) {
+      val off = i * 4
+      out[off] = 0.5f + (out[off] - 0.5f) * scaleX
+      out[off + 1] = 0.5f + (out[off + 1] - 0.5f) * scaleY
+      out[off + 2] = out[off + 2] * scaleX
+    }
+    return out
+  }
+
+  fun handToSquare(hand3: FloatArray, imgW: Int, imgH: Int): FloatArray {
+    if (imgW <= 0 || imgH <= 0 || imgW == imgH) return hand3
+    val maxDim = maxOf(imgW, imgH).toFloat()
+    val scaleX = imgW.toFloat() / maxDim
+    val scaleY = imgH.toFloat() / maxDim
+    val out = hand3.copyOf()
+    val count = out.size / 3
+    for (i in 0 until count) {
+      val off = i * 3
+      out[off] = 0.5f + (out[off] - 0.5f) * scaleX
+      out[off + 1] = 0.5f + (out[off + 1] - 0.5f) * scaleY
+      out[off + 2] = out[off + 2] * scaleX
+    }
+    return out
+  }
+
+  fun xFromSquare(xIso: Float, imgW: Int, imgH: Int): Float {
+    if (imgW <= 0 || imgH <= 0 || imgW == imgH) return xIso
+    val scaleX = imgW.toFloat() / maxOf(imgW, imgH).toFloat()
+    return 0.5f + (xIso - 0.5f) / scaleX
+  }
+
+  fun yFromSquare(yIso: Float, imgW: Int, imgH: Int): Float {
+    if (imgW <= 0 || imgH <= 0 || imgW == imgH) return yIso
+    val scaleY = imgH.toFloat() / maxOf(imgW, imgH).toFloat()
+    return 0.5f + (yIso - 0.5f) / scaleY
+  }
+}
 
 data class DetectedHand(
   /** 21 * 3 flattened normalized image coordinates [x, y, z]. */
@@ -73,12 +125,14 @@ class PrimarySignerTracker(
     val torsoScale: Float,
   )
 
-  private fun computePoseReference(pose4: FloatArray): ScoredPose? {
+  private fun computePoseReference(pose4: FloatArray, allowPartialSecondaryShoulder: Boolean): ScoredPose? {
     val lOff = POSE_LEFT_SHOULDER * 4
     val rOff = POSE_RIGHT_SHOULDER * 4
     val lVis = pose4[lOff + 3]
     val rVis = pose4[rOff + 3]
-    if (lVis < cfg.minPoseVisibility || rVis < cfg.minPoseVisibility) {
+    val strongOk = maxOf(lVis, rVis) >= cfg.minPoseVisibility
+    val weakMin = if (allowPartialSecondaryShoulder) minOf(cfg.minPoseVisibility, 0.20f) else cfg.minPoseVisibility
+    if (!strongOk || lVis < weakMin || rVis < weakMin) {
       return null
     }
 
@@ -90,7 +144,7 @@ class PrimarySignerTracker(
       return null
     }
 
-    val torsoScale = maxOf(shoulderW.toFloat(), 0.08f)
+    val torsoScale = maxOf(shoulderW.toFloat(), 0.06f)
     val centerDist = hypot((midX - cfg.centerTargetX).toDouble(), (midY - cfg.centerTargetY).toDouble())
     var score = minOf(shoulderW, 0.45) * 1.5 - centerDist * 2.2 + 0.25 * minOf(lVis, rVis).toDouble()
 
@@ -133,9 +187,10 @@ class PrimarySignerTracker(
     var bestScored: ScoredPose? = null
     val validPoses = ArrayList<FloatArray>(poses.size)
 
+    val allowPartialShoulder = poses.size == 1
     for (pose in poses) {
       if (pose.size != 33 * 4) continue
-      val scored = computePoseReference(pose) ?: continue
+      val scored = computePoseReference(pose, allowPartialShoulder) ?: continue
       validPoses.add(pose)
       if (scored.score > bestScore) {
         bestScore = scored.score
@@ -176,14 +231,22 @@ class PrimarySignerTracker(
     val lOk = bestPose[lWristOff + 3] >= cfg.minWristVisibility
     val rOk = bestPose[rWristOff + 3] >= cfg.minWristVisibility
     val torsoScale = bestScored.torsoScale
-    val maxWristDist = cfg.wristMatchRadiusTorsoRatio.toDouble() * torsoScale
+    val isSoloSigner = otherPoses.isEmpty()
+    val effectiveWristRatio = if (isSoloSigner) {
+      maxOf(cfg.wristMatchRadiusTorsoRatio, cfg.soloWristMatchRadiusTorsoRatio)
+    } else {
+      cfg.wristMatchRadiusTorsoRatio
+    }
+    val maxWristDist = effectiveWristRatio.toDouble() * torsoScale
 
     val cy = bestScored.midY + 0.15f * torsoScale
-    val halfBox = 1.45f * torsoScale
+    val halfBox = (if (isSoloSigner) 1.75f else 1.45f) * torsoScale
+    val topMargin = if (isSoloSigner) 1.25f else 0.9f
+    val bottomMargin = if (isSoloSigner) 1.25f else 1.1f
     val roiXMin = maxOf(0.0f, bestScored.midX - halfBox)
-    val roiYMin = maxOf(0.0f, cy - halfBox * 0.9f)
+    val roiYMin = maxOf(0.0f, cy - halfBox * topMargin)
     val roiXMax = minOf(1.0f, bestScored.midX + halfBox)
-    val roiYMax = minOf(1.0f, cy + halfBox * 1.1f)
+    val roiYMax = minOf(1.0f, cy + halfBox * bottomMargin)
 
     var bestLeftDist = Double.POSITIVE_INFINITY
     var bestLeftHand: FloatArray? = null

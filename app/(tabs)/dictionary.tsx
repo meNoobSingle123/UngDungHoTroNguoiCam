@@ -263,13 +263,14 @@ export default function DictionaryTab(): React.ReactElement {
 
         {/* Danh sách từ vựng mượt mà */}
         <FlatList
+          testID="dictionary-flatlist"
           data={filteredWords}
           keyExtractor={(item) => item.id}
           showsVerticalScrollIndicator={false}
-          initialNumToRender={10}
-          maxToRenderPerBatch={8}
-          windowSize={5}
-          removeClippedSubviews={true}
+          initialNumToRender={12}
+          maxToRenderPerBatch={10}
+          windowSize={7}
+          removeClippedSubviews={false}
           contentContainerStyle={styles.listContent}
           renderItem={renderWordItem}
           ListEmptyComponent={

@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
 import { useCardsStore } from '../../core/db/cardsStorage.ts';
+import { hapticLight } from '../../core/haptics/hapticFeedback.ts';
 import { VI_STRINGS } from '../../core/i18n/vi.ts';
 import { AppText, useAppTheme } from '../../core/theme/ThemeProvider.tsx';
 
@@ -41,7 +41,10 @@ export function QuickRepliesBar({ onSelectReply }: QuickRepliesBarProps): React.
             accessibilityRole="button"
             accessibilityLabel={phrase}
             testID={`quick-reply-chip-${idx}`}
-            onPress={() => onSelectReply(phrase)}
+            onPress={() => {
+              hapticLight();
+              onSelectReply(phrase);
+            }}
             style={({ pressed }) => [
               styles.quickPill,
               {
@@ -49,11 +52,10 @@ export function QuickRepliesBar({ onSelectReply }: QuickRepliesBarProps): React.
                 backgroundColor: highContrast ? theme.colors.surface : theme.colors.bg,
                 borderColor: theme.colors.border,
                 borderRadius: theme.radii.chip,
-                opacity: pressed ? 0.85 : 1,
+                opacity: pressed ? 0.82 : 1,
               },
             ]}
           >
-            <Ionicons name="flash" size={14} color={theme.colors.primary} />
             <AppText variant="label" weight="600" color={theme.colors.text}>
               {phrase}
             </AppText>
@@ -79,9 +81,9 @@ const styles = StyleSheet.create({
   quickPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
+    justifyContent: 'center',
+    paddingHorizontal: 18,
+    paddingVertical: 10,
     borderWidth: 1,
   },
 });

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import gc
 import json
 from pathlib import Path
 import platform
@@ -19,9 +20,16 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from ml.src.dataset import augment_sequence_262, group_kfold_splits, signer_independent_split
+from ml.src.dataset import (
+    augment_sequence_262,
+    group_kfold_splits,
+    signer_independent_split,
+    synthesize_hard_none_samples,
+)
 from ml.src.model import (
+    BACKBONE_DESCRIPTIONS,
     SUPPORTED_BACKBONES,
+    build_stateless_calibrated_inference_model,
     build_vsl_temporal_model,
     compute_masked_active_logits,
     create_tflite_interpreter,
@@ -333,6 +341,142 @@ def _save_dashboard_png(
     plt.close(fig)
 
 
+def _write_model_comparison_report(
+    leaderboard_summary: Sequence[Dict[str, Any]],
+    out_dir: Path,
+    stage: str,
+    split_mode: str,
+) -> Path:
+    """Persist structured CSV + Markdown comparison report across all benchmarked architectures."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    csv_path = out_dir / "model_comparison.csv"
+    md_path = out_dir / "model_comparison.md"
+
+    csv_rows: List[Dict[str, Any]] = []
+    md_lines = [
+        f"# So sánh các kiến trúc mô hình nhận diện VSL-HCM ({stage})",
+        "",
+        f"- Chế độ chia tập: `{split_mode}`",
+        f"- Số kiến trúc so sánh: `{len(leaderboard_summary)}`",
+        "",
+        "| Hạng | Kiến trúc | Mô tả | Params | Test Acc | Macro-F1 | Prec@0.8 | Accept Rate | Báo giả `none` | ECE | P50 (ms) | TFLite (KB) | Điểm tổng hợp |",
+        "|---:|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+    ]
+    for rank, r in enumerate(leaderboard_summary, start=1):
+        op = r.get("operatingPoint", {})
+        lat = r.get("latencyMs", {})
+        bb = str(r["backbone"])
+        desc = BACKBONE_DESCRIPTIONS.get(bb, bb)
+        chosen = " **(CHỌN)**" if rank == 1 else ""
+        csv_rows.append(
+            {
+                "rank": rank,
+                "backbone": bb,
+                "description": desc,
+                "params": r["params"],
+                "epochsTrained": r["epochsTrained"],
+                "bestValAcc": r["bestValAcc"],
+                "testAcc": r["testAcc"],
+                "testMacroF1": r["testMacroF1"],
+                "acceptedWordPrecision": op.get("acceptedWordPrecision", 0.0),
+                "wordAcceptRate": op.get("wordAcceptRate", 0.0),
+                "noneFalsePositiveRate": op.get("noneFalsePositiveRate", 0.0),
+                "expectedCalibrationError": op.get("expectedCalibrationError", 0.0),
+                "p50Ms": lat.get("p50Ms", 0.0),
+                "p95Ms": lat.get("p95Ms", 0.0),
+                "tfliteKB": r["tfliteKB"],
+                "trainSeconds": r["trainSeconds"],
+                "compositeScore": r["compositeScore"],
+            }
+        )
+        md_lines.append(
+            f"| {rank} | `{bb}`{chosen} | {desc} | {int(r['params']):,} | "
+            f"{float(r['testAcc']):.2%} | {float(r['testMacroF1']):.2%} | "
+            f"{float(op.get('acceptedWordPrecision', 0.0)):.2%} | "
+            f"{float(op.get('wordAcceptRate', 0.0)):.2%} | "
+            f"{float(op.get('noneFalsePositiveRate', 0.0)):.2%} | "
+            f"{float(op.get('expectedCalibrationError', 0.0)):.4f} | "
+            f"{float(lat.get('p50Ms', 0.0)):.3f} | {float(r['tfliteKB']):.1f} | "
+            f"{float(r['compositeScore']):.4f} |"
+        )
+
+    if csv_rows:
+        with csv_path.open("w", newline="", encoding="utf-8") as fp:
+            writer = csv.DictWriter(fp, fieldnames=list(csv_rows[0].keys()))
+            writer.writeheader()
+            writer.writerows(csv_rows)
+
+    md_lines.extend(
+        [
+            "",
+            "## Tiêu chí chọn mô hình tốt nhất (`compositeScore`)",
+            "- Công thức: `0.45 * TestAcc + 0.35 * MacroF1 + 0.20 * (1 - noneFalsePositiveRate)` (ưu tiên độ chính xác từng từ đồng đều và hạn chế báo giả khi tay nghỉ/chuyển tiếp).",
+            "- Toàn bộ mô hình xuất chuẩn `TFLITE_BUILTINS` (float32 không mất mát), chạy dưới vài mili-giây trên CPU Android offline.",
+            "",
+        ]
+    )
+    md_path.write_text("\n".join(md_lines), encoding="utf-8")
+    return md_path
+
+
+def _save_model_comparison_png(
+    leaderboard_summary: Sequence[Dict[str, Any]],
+    out_path: Path,
+    title: str,
+) -> None:
+    if len(leaderboard_summary) < 2:
+        return
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    names = [str(r["backbone"]) for r in leaderboard_summary]
+    x = np.arange(len(names))
+    fig, axes = plt.subplots(1, 3, figsize=(19, 5.5))
+    fig.suptitle(title, fontsize=14, fontweight="bold")
+
+    # 1. Test Accuracy vs Macro-F1
+    accs = [float(r["testAcc"]) * 100.0 for r in leaderboard_summary]
+    f1s = [float(r["testMacroF1"]) * 100.0 for r in leaderboard_summary]
+    w = 0.36
+    axes[0].bar(x - w / 2, accs, w, label="Test Acc (%)", color="#2563EB")
+    axes[0].bar(x + w / 2, f1s, w, label="Macro-F1 (%)", color="#16A34A")
+    axes[0].set_title("1. Độ chính xác & Macro-F1")
+    axes[0].set_xticks(x)
+    axes[0].set_xticklabels(names, rotation=25, ha="right", fontsize=9)
+    axes[0].set_ylim(0, 105)
+    axes[0].grid(True, axis="y", alpha=0.3)
+    axes[0].legend()
+
+    # 2. Precision@0.8 vs none False Positive Rate
+    precs = [float(r["operatingPoint"]["acceptedWordPrecision"]) * 100.0 for r in leaderboard_summary]
+    fprs = [float(r["operatingPoint"]["noneFalsePositiveRate"]) * 100.0 for r in leaderboard_summary]
+    axes[1].bar(x - w / 2, precs, w, label="Precision@0.8 (%)", color="#0EA5E9")
+    axes[1].bar(x + w / 2, fprs, w, label="Báo giả none (%) (thấp tốt)", color="#DC2626")
+    axes[1].set_title("2. Độ tin cậy khóa từ & Chống báo giả")
+    axes[1].set_xticks(x)
+    axes[1].set_xticklabels(names, rotation=25, ha="right", fontsize=9)
+    axes[1].set_ylim(0, 105)
+    axes[1].grid(True, axis="y", alpha=0.3)
+    axes[1].legend()
+
+    # 3. TFLite Latency (ms) & Size (KB)
+    p50s = [float(r["latencyMs"]["p50Ms"]) for r in leaderboard_summary]
+    kbs = [float(r["tfliteKB"]) / 100.0 for r in leaderboard_summary]
+    axes[2].bar(x - w / 2, p50s, w, label="Latency P50 (ms)", color="#7C3AED")
+    axes[2].bar(x + w / 2, kbs, w, label="Size (x100 KB)", color="#F59E0B")
+    axes[2].set_title("3. Tốc độ chạy & Dung lượng TFLite")
+    axes[2].set_xticks(x)
+    axes[2].set_xticklabels(names, rotation=25, ha="right", fontsize=9)
+    axes[2].grid(True, axis="y", alpha=0.3)
+    axes[2].legend()
+
+    plt.tight_layout(rect=[0, 0.02, 1, 0.93])
+    plt.savefig(out_path, dpi=160)
+    plt.close(fig)
+
+
 def _stratified_holdout(
     y: np.ndarray,
     indices: np.ndarray,
@@ -486,6 +630,28 @@ def _expand_train_with_augment(
     return np.concatenate(aug_X, axis=0), np.concatenate(aug_y, axis=0)
 
 
+def _compute_balanced_class_weights(
+    y_train: np.ndarray,
+    num_classes: int,
+    active_idx: Sequence[int],
+    none_idx: int = 0,
+) -> Dict[int, float]:
+    """Use smooth sqrt inverse-frequency weights with >=1.25 floor on `none` to stop rare-word spam."""
+    counts = {idx: int(np.sum(y_train == idx)) for idx in active_idx}
+    max_cnt = max(counts.values()) if counts else 1
+    weights: Dict[int, float] = {}
+    for idx in range(num_classes):
+        if idx not in counts:
+            weights[idx] = 0.0
+            continue
+        raw = float(np.sqrt(float(max_cnt) / float(max(counts[idx], 1))))
+        w = min(3.0, max(1.0, raw))
+        if idx == none_idx:
+            w = max(1.25, w)
+        weights[idx] = round(w, 4)
+    return weights
+
+
 def _train_single_backbone(
     backbone: str,
     X_train: np.ndarray,
@@ -501,6 +667,7 @@ def _train_single_backbone(
     epochs: int,
     batch_size: int,
     seed: int,
+    X_gold_src: np.ndarray | None = None,
     verbose: int = 2,
 ) -> Dict[str, Any]:
     import tensorflow as tf
@@ -509,12 +676,13 @@ def _train_single_backbone(
     tf.keras.utils.set_random_seed(seed)
     t0 = time.perf_counter()
 
-    counts = {idx: int(np.sum(y_train == idx)) for idx in active_idx}
-    max_cnt = max(counts.values())
-    class_weight = {
-        idx: (min(5.0, float(max_cnt / max(counts.get(idx, 1), 1))) if idx in active_idx else 0.0)
-        for idx in range(len(labels))
-    }
+    none_idx = labels.index("none") if "none" in labels else 0
+    class_weight = _compute_balanced_class_weights(
+        y_train=y_train,
+        num_classes=len(labels),
+        active_idx=active_idx,
+        none_idx=none_idx,
+    )
 
     num_classes = len(labels)
     y_train_oh = tf.keras.utils.to_categorical(y_train, num_classes=num_classes)
@@ -538,15 +706,40 @@ def _train_single_backbone(
     run_dir.mkdir(parents=True, exist_ok=True)
     best_keras = run_dir / "best_model.keras"
 
+    def _cosine_lr(epoch: int) -> float:
+        base_lr = 1.2e-3
+        min_lr = 1e-5
+        warmup_epochs = min(5, max(1, epochs // 12))
+        if epoch < warmup_epochs:
+            return base_lr * float(epoch + 1) / float(warmup_epochs)
+        progress = float(epoch - warmup_epochs) / float(max(1, epochs - warmup_epochs))
+        cosine = 0.5 * (1.0 + float(np.cos(np.pi * min(1.0, max(0.0, progress)))))
+        return min_lr + (base_lr - min_lr) * cosine
+
+    class _AlwaysRestoreBestWeights(tf.keras.callbacks.Callback):
+        def __init__(self) -> None:
+            super().__init__()
+            self.best_loss = float("inf")
+            self.best_weights: list[np.ndarray] | None = None
+
+        def on_epoch_end(self, epoch: int, logs: Dict[str, Any] | None = None) -> None:
+            val_loss = float((logs or {}).get("val_loss", float("inf")))
+            if np.isfinite(val_loss) and val_loss < self.best_loss:
+                self.best_loss = val_loss
+                self.best_weights = [w.copy() for w in self.model.get_weights()]
+
+        def on_train_end(self, logs: Dict[str, Any] | None = None) -> None:
+            if self.best_weights is not None:
+                self.model.set_weights(self.best_weights)
+
     callbacks = [
         tf.keras.callbacks.ModelCheckpoint(
             filepath=str(best_keras), monitor="val_loss", mode="min", save_best_only=True
         ),
-        tf.keras.callbacks.ReduceLROnPlateau(
-            monitor="val_loss", mode="min", factor=0.5, patience=6, min_lr=1e-5
-        ),
+        tf.keras.callbacks.LearningRateScheduler(_cosine_lr, verbose=0),
+        _AlwaysRestoreBestWeights(),
         tf.keras.callbacks.EarlyStopping(
-            monitor="val_loss", mode="min", patience=15, restore_best_weights=True
+            monitor="val_loss", mode="min", patience=18, restore_best_weights=True
         ),
     ]
 
@@ -592,9 +785,24 @@ def _train_single_backbone(
     )
     cm = confusion_matrix(y_test, test_pred, labels=active_idx)
     elapsed_s = round(time.perf_counter() - t0, 1)
-    composite = test_acc * 0.5 + test_macro_f1 * 0.35 + (1.0 - op_metrics["noneFalsePositiveRate"]) * 0.15
+    composite = test_acc * 0.45 + test_macro_f1 * 0.35 + (1.0 - op_metrics["noneFalsePositiveRate"]) * 0.20
 
-    return {
+    gold_logits: np.ndarray | None = None
+    if X_gold_src is not None and len(X_gold_src) > 0:
+        # Run stateless calibrated inference on CPU batch_size=1 to match Android/TFLite numerics.
+        with tf.device("/CPU:0"):
+            inf_cpu = build_stateless_calibrated_inference_model(
+                model=model,
+                temperature=temperature,
+                active_class_indices=active_idx,
+                steps=int(cfg["steps"]),
+                features=int(cfg["features"]),
+                backbone=backbone,
+                batch_size=1,
+            )
+            gold_logits = np.asarray(inf_cpu.predict(X_gold_src, batch_size=1, verbose=0), dtype=np.float32)
+
+    result = {
         "backbone": backbone,
         "params": param_count,
         "epochsTrained": len(hist.history.get("loss", [])),
@@ -611,10 +819,14 @@ def _train_single_backbone(
         "testProbs": test_probs,
         "testPred": test_pred,
         "confusionMatrix": cm,
-        "model": model,
+        "goldLogits": gold_logits,
         "tflitePath": tflite_path,
         "kerasPath": best_keras,
     }
+    del model
+    tf.keras.backend.clear_session()
+    gc.collect()
+    return result
 
 
 def main() -> None:
@@ -623,12 +835,13 @@ def main() -> None:
     parser.add_argument("--dataset", required=True, help="Path to extracted .npz file")
     parser.add_argument("--stage", choices=["stage1", "stage2"], default="stage1")
     parser.add_argument("--out-dir", default=str(REPO_ROOT / "ml/artifacts/hcm_v1"))
-    parser.add_argument("--backbone", choices=list(SUPPORTED_BACKBONES), default="tcn_bigru")
+    parser.add_argument("--backbone", choices=list(SUPPORTED_BACKBONES), default="conformer")
     parser.add_argument("--compare-backbones", action="store_true")
     parser.add_argument("--k-folds", type=int, default=0, help="If >=3, run signer GroupKFold CV for Mean+/-Std.")
     parser.add_argument("--epochs", type=int, default=80)
     parser.add_argument("--batch-size", type=int, default=32)
     parser.add_argument("--augment-factor", type=int, default=4)
+    parser.add_argument("--hard-none-count", type=int, default=160, help="Synthesized idle/transition `none` clips added to Train only.")
     parser.add_argument("--seed", type=int, default=42)
     args = parser.parse_args()
 
@@ -690,14 +903,29 @@ def main() -> None:
     )
 
     X_train, y_train = _expand_train_with_augment(X_train_base, y_train_base, args.augment_factor, args.seed)
+    none_idx = labels.index("none")
+    if args.hard_none_count > 0 and none_idx in trained_set:
+        X_hard_none, y_hard_none = synthesize_hard_none_samples(
+            X_train_base,
+            y_train_base,
+            none_index=none_idx,
+            target_count=args.hard_none_count,
+            seed=args.seed + 99,
+        )
+        if len(X_hard_none) > 0:
+            X_train = np.concatenate([X_train, X_hard_none], axis=0)
+            y_train = np.concatenate([y_train, y_hard_none], axis=0)
     print(
-        f"Sau augment x{args.augment_factor}: Train={len(X_train)} mau | "
+        f"Sau augment x{args.augment_factor} + hard-none ({args.hard_none_count}): Train={len(X_train)} mau | "
         f"Trained={len(trained_active_idx)}/{len(active_idx)} ({args.stage})"
     )
 
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     backbones_to_run = list(SUPPORTED_BACKBONES) if args.compare_backbones else [args.backbone]
+
+    golden_pool = min(max(24, len(X_test)), len(X_test) + len(X_val))
+    X_gold_src = np.concatenate([X_test, X_val], axis=0)[:golden_pool]
 
     results = []
     for b in backbones_to_run:
@@ -718,6 +946,7 @@ def main() -> None:
                 epochs=args.epochs,
                 batch_size=args.batch_size,
                 seed=args.seed,
+                X_gold_src=X_gold_src,
             )
         )
 
@@ -906,22 +1135,28 @@ def main() -> None:
         title=f"HandTalk VSL-HCM ({args.stage}) - Best: {best['backbone']} | Test Acc: {best['testAcc']:.2%}",
     )
 
-    golden_pool = min(max(24, len(X_test)), len(X_test) + len(X_val))
-    X_gold_src = np.concatenate([X_test, X_val], axis=0)[:golden_pool]
-    gold_logits = (
-        compute_masked_active_logits(best["model"].predict(X_gold_src, verbose=0), trained_active_idx)
-        / np.float32(best["temperature"])
+    leaderboard_summary = [
+        {k: v for k, v in r.items() if k not in ("history", "testProbs", "testPred", "confusionMatrix", "goldLogits", "tflitePath", "kerasPath")}
+        for r in results
+    ]
+    comp_md = _write_model_comparison_report(
+        leaderboard_summary=leaderboard_summary,
+        out_dir=out_dir,
+        stage=args.stage,
+        split_mode=split_meta["splitMode"],
     )
-    np.savez_compressed(out_dir / "golden_candidates.npz", frames=X_gold_src, logits=gold_logits.astype(np.float32))
+    _save_model_comparison_png(
+        leaderboard_summary=leaderboard_summary,
+        out_path=out_dir / "model_comparison.png",
+        title=f"So sanh {len(leaderboard_summary)} kien truc HandTalk VSL-HCM ({args.stage}) - Chon: {best['backbone']}",
+    )
+
+    gold_logits = np.asarray(best["goldLogits"], dtype=np.float32)
+    np.savez_compressed(out_dir / "golden_candidates.npz", frames=X_gold_src, logits=gold_logits)
 
     per_word_acc_map = {r["word"]: r["accuracy"] for r in per_word_rows}
     for wid in labels:
         per_word_acc_map.setdefault(wid, 0.0)
-
-    leaderboard_summary = [
-        {k: v for k, v in r.items() if k not in ("history", "testProbs", "testPred", "confusionMatrix", "model", "tflitePath", "kerasPath")}
-        for r in results
-    ]
 
     try:
         git_rev = subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], cwd=str(REPO_ROOT), text=True).strip()
@@ -971,6 +1206,7 @@ def main() -> None:
     }
     (out_dir / "eval_metrics.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"\nDa luu bieu do 6 o tai: {out_dir / 'training_dashboard.png'}")
+    print(f"Da luu bang so sanh kien truc tai: {comp_md}")
 
 
 if __name__ == "__main__":

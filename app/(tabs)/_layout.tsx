@@ -2,6 +2,7 @@ import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { VI_STRINGS } from '../../src/core/i18n/vi.ts';
 import { useAppTheme } from '../../src/core/theme/ThemeProvider.tsx';
 
@@ -10,6 +11,8 @@ type IoniconsName = React.ComponentProps<typeof Ionicons>['name'];
 export default function TabsLayout(): React.ReactElement {
   const theme = useAppTheme();
   const highContrast = theme.isHighContrast;
+  const insets = useSafeAreaInsets();
+  const tabBottomOffset = Math.max(12, insets.bottom + 8);
 
   const renderIcon = (focusedIcon: IoniconsName, defaultIcon: IoniconsName) =>
     ({ focused, size }: { focused: boolean; size: number }) => {
@@ -52,6 +55,7 @@ export default function TabsLayout(): React.ReactElement {
         tabBarStyle: [
           styles.floatingBar,
           {
+            bottom: tabBottomOffset,
             backgroundColor: highContrast ? theme.colors.surface : '#FFFFFF',
             borderColor: highContrast ? theme.colors.border : 'rgba(226, 232, 240, 0.8)',
           },

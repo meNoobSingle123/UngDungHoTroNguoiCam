@@ -13,11 +13,26 @@ const HAND_BONE_PAIRS: ReadonlyArray<readonly [number, number]> = [
   [5, 9], [9, 13], [13, 17],
 ];
 
-// Overlay pose indices order in Kotlin: [0=nose, 1=lSh, 2=rSh, 3=lElbow, 4=rElbow, 5=lWrist, 6=rWrist]
-const POSE_BONE_PAIRS: ReadonlyArray<readonly [number, number]> = [
+// Legacy 7-point pose order: [0=nose, 1=lSh, 2=rSh, 3=lElbow, 4=rElbow, 5=lWrist, 6=rWrist]
+const LEGACY_POSE_BONE_PAIRS: ReadonlyArray<readonly [number, number]> = [
   [1, 2], // shoulders
   [1, 3], [3, 5], // left arm
   [2, 4], [4, 6], // right arm
+];
+
+// Full 13-point pose order:
+// [0=nose, 1=lEye, 2=rEye, 3=lEar, 4=rEar, 5=mouthL, 6=mouthR, 7=lSh, 8=rSh, 9=lElbow, 10=rElbow, 11=lWrist, 12=rWrist]
+const FULL_FACE_BONE_PAIRS: ReadonlyArray<readonly [number, number]> = [
+  [3, 1], [1, 2], [2, 4], // ear - eye - eye - ear brow line
+  [1, 0], [2, 0], // eyes to nose bridge
+  [5, 6], // mouth line
+  [0, 5], [0, 6], // nose to mouth corners
+];
+
+const FULL_BODY_BONE_PAIRS: ReadonlyArray<readonly [number, number]> = [
+  [7, 8], // shoulders
+  [7, 9], [9, 11], // left arm
+  [8, 10], [10, 12], // right arm
 ];
 
 export interface HandPoseSkeletonOverlayProps {
@@ -183,10 +198,96 @@ function renderHand(
   );
 }
 
+export interface FramingCoachHint {
+  icon: 'sunny-outline' | 'body-outline' | 'resize-outline' | 'walk-outline' | 'scan-outline' | 'phone-portrait-outline';
+  text: string;
+}
+
 /**
- * Pure in-RAM real-time MediaPipe hand & upper-body skeleton overlay + low-light coaching pill.
+ * Proactive Framing Coach (0 ms extra native CPU): evaluates lighting, shoulder visibility,
+ * distance, centering, and vertical tilt from the live PoseLandmarker snapshot.
  */
-export function HandPoseSkeletonOverlay({
+export function evaluateFramingHint(skeleton: RecognizerSkeletonFrame | null): FramingCoachHint | null {
+  if (!skeleton) return null;
+
+  if (Number.isFinite(skeleton.meanLuma) && skeleton.meanLuma < 48) {
+    return {
+      icon: 'sunny-outline',
+      text: 'Thiếu sáng — hãy quay ra nơi sáng hơn',
+    };
+  }
+
+  const pts = skeleton.posePoints;
+  if (!pts || pts.length < 21) {
+    return {
+      icon: 'body-outline',
+      text: 'Lùi nhẹ để thấy đủ 2 vai trong khung',
+    };
+  }
+
+  const isFullFaceLayout = pts.length >= 39;
+  const lIdx = isFullFaceLayout ? 7 : 1;
+  const rIdx = isFullFaceLayout ? 8 : 2;
+
+  const lVis = pts[lIdx * 3 + 2];
+  const rVis = pts[rIdx * 3 + 2];
+  if (!Number.isFinite(lVis) || !Number.isFinite(rVis) || lVis < 0.2 || rVis < 0.2) {
+    return {
+      icon: 'body-outline',
+      text: 'Lùi nhẹ để thấy đủ 2 vai trong khung',
+    };
+  }
+
+  const lx = pts[lIdx * 3];
+  const ly = pts[lIdx * 3 + 1];
+  const rx = pts[rIdx * 3];
+  const ry = pts[rIdx * 3 + 1];
+  const nx = pts[0];
+  const ny = pts[1];
+  const nVis = pts[2];
+  if (!Number.isFinite(lx) || !Number.isFinite(ly) || !Number.isFinite(rx) || !Number.isFinite(ry)) {
+    return null;
+  }
+
+  const maxDim = Math.max(skeleton.imgWidth || 1, skeleton.imgHeight || 1, 1);
+  const scaleX = Math.max(skeleton.imgWidth || 1, 1) / maxDim;
+  const scaleY = Math.max(skeleton.imgHeight || 1, 1) / maxDim;
+  const shoulderSpan = Math.hypot((lx - rx) * scaleX, (ly - ry) * scaleY);
+  const midX = (lx + rx) * 0.5;
+  const midY = (ly + ry) * 0.5;
+
+  if (shoulderSpan > 0.62) {
+    return {
+      icon: 'resize-outline',
+      text: 'Đứng quá gần — lùi nhẹ để thấy rõ tay',
+    };
+  }
+  if (shoulderSpan < 0.13) {
+    return {
+      icon: 'walk-outline',
+      text: 'Đứng hơi xa — lại gần máy hơn một chút',
+    };
+  }
+  if (Math.abs(midX - 0.5) > 0.24) {
+    return {
+      icon: 'scan-outline',
+      text: 'Chỉnh người vào giữa khung hình',
+    };
+  }
+  if (midY > 0.8 || (Number.isFinite(nVis) && nVis >= 0.35 && Number.isFinite(ny) && (ny < 0.06 || nx < 0.05 || nx > 0.95))) {
+    return {
+      icon: 'phone-portrait-outline',
+      text: 'Chỉnh máy ngang tầm ngực – mắt',
+    };
+  }
+
+  return null;
+}
+
+/**
+ * Pure in-RAM real-time MediaPipe hand & upper-body skeleton overlay + proactive framing coach pill.
+ */
+export const HandPoseSkeletonOverlay = React.memo(function HandPoseSkeletonOverlay({
   skeleton,
   active,
 }: HandPoseSkeletonOverlayProps): React.ReactElement | null {
@@ -204,15 +305,17 @@ export function HandPoseSkeletonOverlay({
   }
 
   const mirrorX = skeleton?.facing !== 'back';
-  const lowLight = skeleton !== null && skeleton.meanLuma < 48;
+  const framingHint = evaluateFramingHint(skeleton);
   const rotationOffsetDeg = skeleton?.rotationOffsetDeg ?? 0;
 
   let poseNodes: React.ReactNode = null;
   if (skeleton?.posePoints && skeleton.posePoints.length >= 21 && size.width > 0 && size.height > 0) {
+    const isFullFaceLayout = skeleton.posePoints.length >= 39;
+    const pointCount = isFullFaceLayout ? 13 : 7;
     const mappedPose: Array<Point2D | null> = [];
-    for (let i = 0; i < 7; i += 1) {
+    for (let i = 0; i < pointCount; i += 1) {
       const vis = skeleton.posePoints[i * 3 + 2];
-      if (vis < 0.35) {
+      if (!Number.isFinite(vis) || vis < 0.35) {
         mappedPose.push(null);
       } else {
         mappedPose.push(
@@ -229,30 +332,47 @@ export function HandPoseSkeletonOverlay({
         );
       }
     }
+    const bodyPairs = isFullFaceLayout ? FULL_BODY_BONE_PAIRS : LEGACY_POSE_BONE_PAIRS;
     poseNodes = (
       <>
-        {POSE_BONE_PAIRS.map(([a, b]) => {
+        {isFullFaceLayout
+          ? FULL_FACE_BONE_PAIRS.map(([a, b]) => {
+              const pa = mappedPose[a];
+              const pb = mappedPose[b];
+              if (!pa || !pb) return null;
+              return renderSegment(`face-b-${a}-${b}`, pa, pb, 'rgba(250, 204, 21, 0.55)', 1.6);
+            })
+          : null}
+        {bodyPairs.map(([a, b]) => {
           const pa = mappedPose[a];
           const pb = mappedPose[b];
           if (!pa || !pb) return null;
-          return renderSegment(`pose-b-${a}-${b}`, pa, pb, 'rgba(255, 255, 255, 0.35)', 2);
+          return renderSegment(`pose-b-${a}-${b}`, pa, pb, 'rgba(255, 255, 255, 0.38)', 2);
         })}
-        {mappedPose.map((pt, idx) =>
-          pt ? (
+        {mappedPose.map((pt, idx) => {
+          if (!pt) return null;
+          const isFacePoint = isFullFaceLayout ? idx <= 6 : idx === 0;
+          const isNose = idx === 0;
+          const dotSize = isNose ? 7 : isFacePoint ? 6 : 8;
+          return (
             <View
               key={`pose-p-${idx}`}
               style={{
                 position: 'absolute',
-                left: pt.x - 4,
-                top: pt.y - 4,
-                width: 8,
-                height: 8,
-                borderRadius: 4,
-                backgroundColor: idx === 0 ? 'rgba(250, 204, 21, 0.9)' : 'rgba(255, 255, 255, 0.65)',
+                left: pt.x - dotSize * 0.5,
+                top: pt.y - dotSize * 0.5,
+                width: dotSize,
+                height: dotSize,
+                borderRadius: dotSize * 0.5,
+                backgroundColor: isNose
+                  ? 'rgba(250, 204, 21, 0.95)'
+                  : isFacePoint
+                    ? 'rgba(253, 224, 71, 0.85)'
+                    : 'rgba(255, 255, 255, 0.65)',
               }}
             />
-          ) : null
-        )}
+          );
+        })}
       </>
     );
   }
@@ -289,23 +409,23 @@ export function HandPoseSkeletonOverlay({
         </>
       ) : null}
 
-      {lowLight ? (
-        <View style={styles.lowLightPill}>
-          <Ionicons name="sunny-outline" size={14} color="#FDE047" />
+      {framingHint ? (
+        <View style={styles.lowLightPill} testID="camera-framing-hint">
+          <Ionicons name={framingHint.icon} size={14} color="#FDE047" />
           <AppText variant="caption" bold color="#FEF08A">
-            Thiếu sáng — hãy quay ra nơi sáng hơn
+            {framingHint.text}
           </AppText>
         </View>
       ) : null}
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   lowLightPill: {
     position: 'absolute',
     alignSelf: 'center',
-    top: 12,
+    top: 112,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,

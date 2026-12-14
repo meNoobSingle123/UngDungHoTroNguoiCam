@@ -134,20 +134,38 @@ export function SignCameraScreen({
 
   const [trackWidth, setTrackWidth] = useState(220);
   const holdProgressAnim = useRef(new Animated.Value(0)).current;
-  const activeHoldWordRef = useRef<string | null>(null);
+  const activeHoldKeyRef = useRef<string | null>(null);
   const candidateWord = snapshot.candidate?.word ?? null;
+  const candidateP = snapshot.candidate?.p ?? 0;
+  const candidateMargin = snapshot.candidate ? snapshot.candidate.p - snapshot.candidate.p2 : 0;
+  const isLockingCandidate =
+    snapshot.candidate !== null &&
+    !snapshot.candidate.isExperimental &&
+    candidateP >= 0.72 &&
+    candidateMargin >= 0.15;
 
   useEffect(() => {
     if (!candidateWord) {
-      activeHoldWordRef.current = null;
+      activeHoldKeyRef.current = null;
       holdProgressAnim.stopAnimation();
       holdProgressAnim.setValue(0);
       return;
     }
-    if (activeHoldWordRef.current !== candidateWord) {
-      activeHoldWordRef.current = candidateWord;
+
+    if (!isLockingCandidate) {
+      // Weak/ambiguous attempt: show honest partial fill capped below 65% instead of faking a 100% lock bar.
+      activeHoldKeyRef.current = null;
       holdProgressAnim.stopAnimation();
-      holdProgressAnim.setValue(0.12);
+      const clampedWeak = Math.max(0.12, Math.min(0.65, candidateP));
+      holdProgressAnim.setValue(clampedWeak);
+      return;
+    }
+
+    const holdKey = `lock:${candidateWord}`;
+    if (activeHoldKeyRef.current !== holdKey) {
+      activeHoldKeyRef.current = holdKey;
+      holdProgressAnim.stopAnimation();
+      holdProgressAnim.setValue(0.15);
       Animated.timing(holdProgressAnim, {
         toValue: 1,
         duration: 500,
@@ -158,7 +176,7 @@ export function SignCameraScreen({
     return () => {
       holdProgressAnim.stopAnimation();
     };
-  }, [candidateWord, holdProgressAnim]);
+  }, [candidateWord, candidateP, isLockingCandidate, holdProgressAnim]);
 
   const holdTranslateX = holdProgressAnim.interpolate({
     inputRange: [0, 1],
@@ -274,14 +292,25 @@ export function SignCameraScreen({
             <View
               style={[
                 styles.candidateBanner,
+                !isLockingCandidate && styles.candidateBannerWeak,
                 highContrast && { backgroundColor: '#000000', borderColor: '#FFD600' },
               ]}
               testID="candidate-banner"
             >
               <View style={styles.candidateHeaderRow}>
-                <Text style={[styles.candidateText, highContrast && { color: '#FFD600' }]}>
-                  Đang giữ: {getWordDisplayText(snapshot.candidate.word)}
-                  {snapshot.candidate.isExperimental ? ` · ${EXPERIMENTAL_WORD_LABEL}` : ''}
+                <Text
+                  style={[
+                    styles.candidateText,
+                    !isLockingCandidate && styles.candidateTextWeak,
+                    highContrast && { color: '#FFD600' },
+                  ]}
+                  testID="candidate-label"
+                >
+                  {snapshot.candidate.isExperimental
+                    ? `${getWordDisplayText(snapshot.candidate.word)} · ${EXPERIMENTAL_WORD_LABEL}`
+                    : isLockingCandidate
+                      ? `Đang giữ: ${getWordDisplayText(snapshot.candidate.word)}`
+                      : `Gần khớp: ${getWordDisplayText(snapshot.candidate.word)} — làm rõ hơn`}
                 </Text>
               </View>
               <View
@@ -300,7 +329,11 @@ export function SignCameraScreen({
                     {
                       width: '100%',
                       transform: [{ translateX: holdTranslateX }],
-                      backgroundColor: highContrast ? '#FFD600' : '#60A5FA',
+                      backgroundColor: highContrast
+                        ? '#FFD600'
+                        : isLockingCandidate
+                          ? '#60A5FA'
+                          : '#F59E0B',
                     },
                   ]}
                 />
@@ -528,6 +561,9 @@ const styles = StyleSheet.create({
     padding: 10,
     gap: 6,
   },
+  candidateBannerWeak: {
+    borderColor: '#F59E0B',
+  },
   candidateHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -537,6 +573,9 @@ const styles = StyleSheet.create({
     color: '#EFF6FF',
     fontSize: 15,
     fontWeight: '700',
+  },
+  candidateTextWeak: {
+    color: '#FDE68A',
   },
   confidenceTrack: {
     height: 6,

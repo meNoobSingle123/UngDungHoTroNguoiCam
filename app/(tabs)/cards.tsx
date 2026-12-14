@@ -480,13 +480,14 @@ export default function CardsTab(): React.ReactElement {
           </View>
         ) : (
           <FlatList
+            testID="cards-flatlist"
             data={visibleCards}
             keyExtractor={(item) => item.id}
             showsVerticalScrollIndicator={false}
-            initialNumToRender={8}
-            maxToRenderPerBatch={6}
-            windowSize={5}
-            removeClippedSubviews={true}
+            initialNumToRender={10}
+            maxToRenderPerBatch={8}
+            windowSize={7}
+            removeClippedSubviews={false}
             ListEmptyComponent={
               <View style={styles.emptyContainer}>
                 <View

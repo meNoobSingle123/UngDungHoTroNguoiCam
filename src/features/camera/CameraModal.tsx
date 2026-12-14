@@ -121,6 +121,9 @@ export function CameraModal({
   const [devPanelOpen, setDevPanelOpen] = useState(false);
   const [requestingPerm, setRequestingPerm] = useState(false);
   const [largeTextSentence, setLargeTextSentence] = useState<string | null>(null);
+  const [isAppActive, setIsAppActive] = useState(
+    () => AppState.currentState !== 'background' && AppState.currentState !== 'inactive'
+  );
   const [nowMs, setNowMs] = useState(() => Date.now());
   const hudScrollRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
 
@@ -143,8 +146,13 @@ export function CameraModal({
 
   useEffect(() => {
     if (!visible) return;
+    setIsAppActive(
+      AppState.currentState !== 'background' && AppState.currentState !== 'inactive'
+    );
     void refreshPermission();
     const appSub = AppState.addEventListener('change', (state) => {
+      const activeNow = state !== 'background' && state !== 'inactive';
+      setIsAppActive(activeNow);
       if (state === 'active') {
         void refreshPermission();
       }
@@ -372,7 +380,7 @@ export function CameraModal({
               >
                 <SignCameraScreen
                   engine={engine}
-                  active={visible && isCapturing}
+                  active={visible && isCapturing && isAppActive}
                   facing={facing}
                   stageMinHeight={isLandscape ? 200 : 260}
                   highContrast={highContrast}

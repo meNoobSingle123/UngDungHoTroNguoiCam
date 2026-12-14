@@ -70,9 +70,10 @@ export class MediaPipeLiteRtEngine implements RecognizerEngine {
         onFrameLogits: (logits, tMs, fps, handPresent) => {
           this.dispatch({ type: 'hand', present: handPresent, fps });
           if (!handPresent) {
+            const resetAfterMs = this.decoder.hasActiveHold() ? 650 : 280;
             if (this.handMissingSinceMs === null) {
               this.handMissingSinceMs = tMs;
-            } else if (tMs - this.handMissingSinceMs >= 280) {
+            } else if (tMs - this.handMissingSinceMs >= resetAfterMs) {
               this.decoder.reset();
             }
             return;

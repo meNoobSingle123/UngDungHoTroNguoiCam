@@ -22,23 +22,29 @@ from ml.src.primary_signer import DetectedHand, PrimarySignerConfig, PrimarySign
 
 VIDEO_EXTS = {".mp4", ".mov", ".avi", ".mkv"}
 
-# Strict 1-to-1 gloss map from Kaggle `vsl-vietnamese-sign-language-v2` (uses VSL400 South-aligned `Giúp đỡ`, excludes Northern `Giúp`).
+# Strict 1-to-1 gloss map covering all 20/20 contract words in Kaggle `vsl-vietnamese-sign-language-v2`
+# (uses VSL400 South-aligned `Giúp đỡ`, excludes Northern `Giúp`).
 VSL_V2_GLOSS_TO_WORD: Dict[str, str] = {
     "Chào": "xin_chao",
     "Cảm ơn": "cam_on",
     "Xin lỗi": "xin_loi",
     "Tôi": "toi",
+    "Cho": "cho",
     "Có": "co",
+    "Không cần": "khong_can",
     "Muốn": "muon",
     "Ăn": "an",
     "Uống": "uong",
     "Nước": "nuoc",
     "Mua": "mua",
+    "Cần": "can",
+    "Phở": "pho",
     "Đau": "dau",
     "Bác sĩ": "bac_si",
     "Giúp đỡ": "giup_do",
     "Đi": "di",
     "Nhà": "nha",
+    "Bệnh viện": "benh_vien",
 }
 
 # Unrelated OOV exclusions so near-overlap phrases do not poison `none`.
@@ -47,19 +53,20 @@ _VSL_V2_OOV_EXCLUDE_SUBSTRINGS = (
     "cảm ơn",
     "xin lỗi",
     "tôi",
-    "bạn",
+    "không cho",
+    "không cần",
+    "cần",
     "muốn",
     "ăn",
     "uống",
     "nước",
     "mua",
-    "bao nhiêu",
-    "tiền",
+    "phở",
     "đau",
     "bác sĩ",
+    "bệnh",
     "giúp",
     "nhà",
-    "đợi",
 )
 
 

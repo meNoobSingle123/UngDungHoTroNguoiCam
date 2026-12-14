@@ -13,14 +13,16 @@ import meta from '../../recognizer-bundle/meta.json';
 import type { RecognizerEvent } from '@sign/recognizer-contract';
 
 describe('nativeSignRecognizer adapter & trained HCM bundle', () => {
-  test('bundled labels.json and meta.json pass 13-word HCM contract', () => {
+  test('bundled labels.json and meta.json pass 16-word Conformer HCM contract', () => {
     expect(labels).toHaveLength(21);
     expect(labels[0]).toBe('none');
     expect(meta.version).toBe('1.0.0-hcm-v1');
     expect(meta.preprocessVersion).toBe('vsl-hcm-262-v1');
     expect(meta.steps).toBe(30);
     expect(meta.features).toBe(262);
-    expect(meta.words.filter((w) => w.enabled)).toHaveLength(13);
+    const enabled = meta.words.filter((w) => w.enabled);
+    expect(enabled).toHaveLength(16);
+    expect(enabled.every((w) => w.valAcc >= 0.9)).toBe(true);
   });
 
   test('isNativeRecognizerAvailable is false without Android native module and true when present on Android', () => {
@@ -215,5 +217,59 @@ describe('nativeSignRecognizer adapter & trained HCM bundle', () => {
     expect(stopped.phase).toBe('idle');
     expect(stopped.composingWords).toEqual([]);
     expect(stopped.notice).toBeNull();
+  });
+
+  test('MediaPipeLiteRtEngine preserves active hold across brief 350ms hand-occlusion gap', async () => {
+    const listeners: Record<string, ((payload: Record<string, unknown>) => void) | undefined> = {};
+    const engine = createNativeRecognizerEngine({
+      nativeModule: {
+        startCameraAndModel: jest.fn(async () => {}),
+        stopCameraAndModel: jest.fn(async () => {}),
+      },
+      eventSource: {
+        addListener(eventType, cb) {
+          listeners[eventType] = cb;
+          return { remove: jest.fn() };
+        },
+      },
+      bundle: { labels, meta },
+    });
+
+    const events: RecognizerEvent[] = [];
+    const unsub = engine.subscribe((evt) => events.push(evt));
+    await engine.start({ facing: 'front' });
+
+    const uongIdx = labels.indexOf('uong');
+    const strongUong = Array.from({ length: 21 }, (_, idx) => (idx === uongIdx ? 8.0 : -4.0));
+    listeners.HandTalkRecognizerLogits?.({
+      logits: strongUong,
+      tMs: 1000,
+      fps: 12,
+      handPresent: true,
+    });
+    // Hand briefly occluded near mouth for 350ms (< 650ms reset threshold)
+    listeners.HandTalkRecognizerLogits?.({
+      logits: strongUong,
+      tMs: 1150,
+      fps: 12,
+      handPresent: false,
+    });
+    listeners.HandTalkRecognizerLogits?.({
+      logits: strongUong,
+      tMs: 1450,
+      fps: 12,
+      handPresent: false,
+    });
+    // Hand returns at t=1550 -> completes 500ms hold and locks uong!
+    listeners.HandTalkRecognizerLogits?.({
+      logits: strongUong,
+      tMs: 1550,
+      fps: 12,
+      handPresent: true,
+    });
+
+    expect(events.some((e) => e.type === 'locked' && e.word === 'uong')).toBe(true);
+    await engine.stop();
+    unsub();
   });
 });

@@ -1,0 +1,7 @@
+rank,backbone,description,params,epochsTrained,bestValAcc,testAcc,testMacroF1,acceptedWordPrecision,wordAcceptRate,noneFalsePositiveRate,expectedCalibrationError,p50Ms,p95Ms,tfliteKB,trainSeconds,compositeScore
+1,conformer,Mobile Conformer (Multi-Stream + MHSA + DepthwiseConv1D + Attention Pool),567676,80,0.9417,0.9218,0.9352,0.9839,0.9614,0.0625,0.0447,0.542,0.692,2291.0,219.2,0.9296
+2,tcn_bigru,Multi-Stream Dilated TCN + BiGRU + Attention Pool,454716,80,0.9417,0.9218,0.9292,0.9713,0.9421,0.0625,0.0257,0.85,0.965,2042.4,280.4,0.9275
+3,mstcn_transformer,"Multi-Scale TCN (k=3,5,7) + Transformer Encoder + Attention Pool",564092,80,0.9372,0.9283,0.94,0.9837,0.9459,0.1667,0.0442,0.573,0.678,2272.1,196.9,0.9134
+4,part_fusion_net,Part-Aware 4-Stream (LH/RH/Pose/Motion) + SE + MS-TCN + Attention Pool,425484,80,0.9507,0.9153,0.9298,0.9757,0.9537,0.125,0.0445,0.482,0.558,1722.5,167.6,0.9123
+5,tcn_only,Baseline Dilated TCN (classic reference),365973,80,0.9238,0.8958,0.9141,0.9742,0.8996,0.0625,0.0347,0.288,0.359,1449.7,92.3,0.9105
+6,bigru_only,Baseline Bidirectional GRU (classic reference),216469,80,0.9283,0.9088,0.924,0.9749,0.9228,0.125,0.0323,0.815,0.93,1079.9,217.5,0.9074

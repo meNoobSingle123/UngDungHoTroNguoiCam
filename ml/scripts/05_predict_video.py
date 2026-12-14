@@ -15,7 +15,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from ml.src.features import WINDOW_STEPS, build_sequence_30x262, extract_static_frame_262, finalize_temporal_262
-from ml.src.model import run_tflite_logits, softmax_logits
+from ml.src.model import create_tflite_interpreter, softmax_logits
 from ml.src.primary_signer import DetectedHand, PrimarySignerConfig, PrimarySignerTracker
 
 
@@ -257,7 +257,15 @@ def main() -> None:
     cap.release()
 
     windows, win_times = _build_sliding_windows(selections, timestamps_ms, stride_steps=args.stride)
-    win_probs = [softmax_logits(run_tflite_logits(tflite_path, w)) for w in windows]
+    interp = create_tflite_interpreter(tflite_path)
+    in_det = interp.get_input_details()[0]
+    out_det = interp.get_output_details()[0]
+    win_probs = []
+    for w in windows:
+        interp.set_tensor(in_det["index"], np.asarray(w, dtype=np.float32)[None, :, :])
+        interp.invoke()
+        logits = np.asarray(interp.get_tensor(out_det["index"])[0], dtype=np.float32)
+        win_probs.append(softmax_logits(logits))
 
     # Single short isolated clip fallback check when video has only 1 window
     if len(win_probs) == 1:

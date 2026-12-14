@@ -107,9 +107,9 @@ export default function CommunicateTab(): React.ReactElement {
                 <AppText
                   variant="caption"
                   weight="400"
-                  color={highContrast ? theme.colors.onPrimary : 'rgba(255,255,255,0.85)'}
+                  color={highContrast ? theme.colors.onPrimary : 'rgba(255,255,255,0.88)'}
                 >
-                  Mở camera nhận diện ký hiệu
+                  {VI_STRINGS.communicate.actionSubtitles.mySign}
                 </AppText>
               </View>
             </View>
@@ -155,7 +155,7 @@ export default function CommunicateTab(): React.ReactElement {
                 color={theme.colors.textMuted}
                 style={styles.centerText}
               >
-                Gõ chữ phát giọng
+                {VI_STRINGS.communicate.actionSubtitles.typeText}
               </AppText>
             </Pressable>
 
@@ -183,7 +183,7 @@ export default function CommunicateTab(): React.ReactElement {
                   { backgroundColor: highContrast ? theme.colors.bg : '#FEF3C7' },
                 ]}
               >
-                <Ionicons name="mic" size={20} color={theme.colors.warning} />
+                <Ionicons name="chatbubble-ellipses-outline" size={20} color={theme.colors.warning} />
               </View>
               <AppText variant="subhead" weight="600" style={styles.centerText}>
                 {VI_STRINGS.communicate.actions.otherSpeaks}
@@ -194,7 +194,7 @@ export default function CommunicateTab(): React.ReactElement {
                 color={theme.colors.textMuted}
                 style={styles.centerText}
               >
-                Đưa máy người kia gõ
+                {VI_STRINGS.communicate.actionSubtitles.otherSpeaks}
               </AppText>
             </Pressable>
           </View>
@@ -245,13 +245,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    padding: 14,
+    padding: 16,
     borderRadius: 20,
-    shadowColor: '#2563EB',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.22,
-    shadowRadius: 14,
-    elevation: 5,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.12,
+    shadowRadius: 10,
+    elevation: 3,
   },
   heroLeft: {
     flexDirection: 'row',

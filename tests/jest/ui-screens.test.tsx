@@ -121,7 +121,9 @@ describe('UI Screens & MockEngine integration (Jest / RNTL)', () => {
     expect(screen.getByTestId('locked-words-text')).toHaveTextContent('Xin chào');
   });
 
-  test('OnboardingModal walks 3 steps, supports skipping, and triggers Settings reminder', async () => {
+  test('OnboardingModal walks 3 steps, lets user pick font size & test voice, supports skipping, and triggers Settings reminder', async () => {
+    const speech = require('expo-speech');
+    speech.speak.mockClear();
     const onClose = jest.fn();
     const { unmount } = await render(
       <ThemeProvider>
@@ -129,11 +131,25 @@ describe('UI Screens & MockEngine integration (Jest / RNTL)', () => {
       </ThemeProvider>
     );
 
+    expect(screen.getByTestId('onboarding-progress-1')).toBeTruthy();
     expect(screen.getByText(VI_STRINGS.onboarding.step1Title)).toBeTruthy();
     await fireEvent.press(screen.getByTestId('onboarding-next-btn'));
     expect(screen.getByText(VI_STRINGS.onboarding.step2Title)).toBeTruthy();
     await fireEvent.press(screen.getByTestId('onboarding-next-btn'));
     expect(screen.getByText(VI_STRINGS.onboarding.step3Title)).toBeTruthy();
+
+    // User can adjust comfortable font size right inside onboarding
+    await fireEvent.press(screen.getByTestId('onboarding-font-large'));
+    expect(useSystemStore.getState().fontLevel).toBe('large');
+    expect(screen.getByTestId('onboarding-font-preview')).toBeTruthy();
+
+    // Checking voice speaks a friendly Vietnamese sample when vi-VN is available
+    await fireEvent.press(screen.getByTestId('onboarding-check-voice-btn'));
+    expect(speech.speak).toHaveBeenCalledWith(
+      VI_STRINGS.onboarding.fontPreviewSample,
+      expect.objectContaining({ language: 'vi-VN' })
+    );
+
     await fireEvent.press(screen.getByTestId('onboarding-next-btn'));
 
     expect(useSystemStore.getState().onboardingStatus).toBe('completed');
@@ -154,6 +170,33 @@ describe('UI Screens & MockEngine integration (Jest / RNTL)', () => {
       </ThemeProvider>
     );
     expect(screen.getByTestId('settings-onboarding-reminder')).toBeTruthy();
+  });
+
+  test('OnboardingModal requests Camera permission on step 2 and QuickRepliesBar stays clean without flash icon clutter', async () => {
+    const { unmount } = await render(
+      <ThemeProvider>
+        <OnboardingModal visible onClose={() => {}} />
+      </ThemeProvider>
+    );
+
+    await fireEvent.press(screen.getByTestId('onboarding-next-btn'));
+    await fireEvent.press(screen.getByTestId('onboarding-request-perm-btn'));
+    expect(useSystemStore.getState().permissionState).toBe('granted');
+    expect(screen.getByTestId('onboarding-permission-status')).toHaveTextContent(
+      VI_STRINGS.onboarding.permissionLabels.granted
+    );
+    await unmount();
+
+    const onSelect = jest.fn();
+    const { unmount: unmountQuick } = await render(
+      <ThemeProvider>
+        <QuickRepliesBar onSelectReply={onSelect} />
+      </ThemeProvider>
+    );
+    expect(screen.queryByTestId('icon-flash')).toBeNull();
+    await fireEvent.press(screen.getByTestId('quick-reply-chip-0'));
+    expect(onSelect).toHaveBeenCalledWith(VI_STRINGS.communicate.quickReplies[0]);
+    await unmountQuick();
   });
 
   test('CameraModal displays latest hearing-person sentence without numbered clutter or urgent/question modifiers', async () => {
@@ -698,9 +741,69 @@ describe('UI Screens & MockEngine integration (Jest / RNTL)', () => {
     );
     await fireEvent.press(screen.getByTestId('mock-emit-candidate'));
     expect(screen.getByTestId('candidate-progress-fill')).toBeTruthy();
+    expect(screen.getByTestId('candidate-label').props.children).toContain('Đang giữ:');
+
+    // Weak candidate (< 0.72) must show honest "Gần khớp" label instead of faking lock progress
+    await act(async () => {
+      engine.emitCandidate('uong', 0.58, 0.2);
+    });
+    expect(screen.getByTestId('candidate-label').props.children).toContain('Gần khớp:');
     await unmountCam();
 
-    const { HandPoseSkeletonOverlay } = require('../../src/features/camera/HandPoseSkeletonOverlay.tsx');
+    const {
+      HandPoseSkeletonOverlay,
+      evaluateFramingHint,
+    } = require('../../src/features/camera/HandPoseSkeletonOverlay.tsx');
+
+    // Proactive Framing Coach checks (missing shoulders, too close, too far, centered OK)
+    expect(
+      evaluateFramingHint({
+        facing: 'front',
+        imgWidth: 480,
+        imgHeight: 640,
+        meanLuma: 120,
+        rotationOffsetDeg: 0,
+        leftHand: null,
+        rightHand: null,
+        posePoints: null,
+      })?.text
+    ).toContain('2 vai');
+
+    const makeFullPose = (lx: number, rx: number, y: number, noseY: number = y - 0.15) => {
+      const arr = Array(39).fill(0.5);
+      // 0=nose, 7=lSh, 8=rSh
+      arr[0] = (lx + rx) * 0.5; arr[1] = noseY; arr[2] = 0.9;
+      arr[7 * 3] = lx; arr[7 * 3 + 1] = y; arr[7 * 3 + 2] = 0.9;
+      arr[8 * 3] = rx; arr[8 * 3 + 1] = y; arr[8 * 3 + 2] = 0.9;
+      return arr;
+    };
+
+    expect(
+      evaluateFramingHint({
+        facing: 'front',
+        imgWidth: 480,
+        imgHeight: 640,
+        meanLuma: 120,
+        rotationOffsetDeg: 0,
+        leftHand: null,
+        rightHand: null,
+        posePoints: makeFullPose(0.54, 0.46, 0.45),
+      })?.text
+    ).toContain('hơi xa');
+
+    expect(
+      evaluateFramingHint({
+        facing: 'front',
+        imgWidth: 480,
+        imgHeight: 640,
+        meanLuma: 120,
+        rotationOffsetDeg: 0,
+        leftHand: null,
+        rightHand: null,
+        posePoints: makeFullPose(0.68, 0.32, 0.45),
+      })
+    ).toBeNull();
+
     const nanHand = Array(42).fill(0.5);
     nanHand[0] = Number.NaN;
     nanHand[1] = Number.POSITIVE_INFINITY;
@@ -723,5 +826,93 @@ describe('UI Screens & MockEngine integration (Jest / RNTL)', () => {
     );
     expect(screen.getByText(/Thiếu sáng/)).toBeTruthy();
     await unmountSkel();
+
+    // Verify 13-point face + upper-body skeleton layout (39 floats: nose, eyes, ears, mouth, shoulders, elbows, wrists)
+    const fullFacePose = Array(39).fill(0.5);
+    for (let i = 0; i < 13; i += 1) {
+      fullFacePose[i * 3] = 0.4 + (i % 5) * 0.05;
+      fullFacePose[i * 3 + 1] = 0.25 + Math.floor(i / 5) * 0.15;
+      fullFacePose[i * 3 + 2] = 0.92;
+    }
+    const { unmount: unmountFaceSkel } = await render(
+      <ThemeProvider>
+        <HandPoseSkeletonOverlay
+          active
+          skeleton={{
+            facing: 'front',
+            imgWidth: 480,
+            imgHeight: 640,
+            meanLuma: 120,
+            rotationOffsetDeg: 0,
+            leftHand: null,
+            rightHand: null,
+            posePoints: fullFacePose,
+          }}
+        />
+      </ThemeProvider>
+    );
+    expect(screen.queryByText(/Thiếu sáng/)).toBeNull();
+    await unmountFaceSkel();
+  });
+
+  test('Android stability guards: FlatLists disable removeClippedSubviews and CameraModal pauses capture on background', async () => {
+    // 1. CardsTab & DictionaryTab disable removeClippedSubviews to prevent Android Fabric blank cards
+    const { unmount: unmountCards } = await render(
+      <ThemeProvider>
+        <CardsTab />
+      </ThemeProvider>
+    );
+    expect(screen.getByTestId('cards-flatlist').props.removeClippedSubviews).toBe(false);
+    await unmountCards();
+
+    const { unmount: unmountDict } = await render(
+      <ThemeProvider>
+        <DictionaryTab />
+      </ThemeProvider>
+    );
+    expect(screen.getByTestId('dictionary-flatlist').props.removeClippedSubviews).toBe(false);
+    await unmountDict();
+
+    // 2. CameraModal cleanly pauses active camera when AppState moves to background
+    const RN = require('react-native');
+    let appStateCb: ((state: string) => void) | null = null;
+    const addListenerSpy = jest
+      .spyOn(RN.AppState, 'addEventListener')
+      .mockImplementation((_event: any, cb: any) => {
+        appStateCb = cb;
+        return { remove: jest.fn() };
+      });
+    try {
+      const { unmount: unmountCam } = await render(
+        <ThemeProvider>
+          <CameraModal visible onClose={() => {}} />
+        </ThemeProvider>
+      );
+
+      await fireEvent.press(screen.getByTestId('camera-permission-allow-btn'));
+      await fireEvent.press(screen.getByTestId('camera-hero-start-btn'));
+      expect(screen.getByText('Đang nhận ký hiệu')).toBeTruthy();
+
+      // Switch to background -> camera status pauses cleanly without crashing
+      await act(async () => {
+        appStateCb?.('background');
+      });
+      expect(screen.getByText(VI_STRINGS.camera.frontCameraLabel)).toBeTruthy();
+
+      // Return to active (with camera permission still granted) -> resumes live capture state cleanly
+      const expoCamera = require('expo-camera');
+      expoCamera.Camera.getCameraPermissionsAsync.mockResolvedValueOnce({
+        granted: true,
+        canAskAgain: true,
+      });
+      await act(async () => {
+        appStateCb?.('active');
+      });
+      expect(screen.getByText('Đang nhận ký hiệu')).toBeTruthy();
+
+      await unmountCam();
+    } finally {
+      addListenerSpy.mockRestore();
+    }
   });
 });

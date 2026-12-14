@@ -257,6 +257,31 @@ describe('4. Engine-side WordLockDecoder & Golden parity', () => {
     }
   });
 
+  it('survives 300ms mouth-occlusion flicker on dynamic signs (uong) with default 360ms grace', () => {
+    const decoder = new WordLockDecoder({
+      threshold: 0.8,
+      margin: 0.2,
+      minHoldMs: 500,
+      cooldownMs: 700,
+    });
+    const uongIdx = WORD_IDS.indexOf('uong') + 1;
+    let evts = decoder.stepProbabilities(makeProbs(uongIdx, 0.86, 1, 0.08), 0);
+    assert.equal(evts[0]?.type, 'candidate');
+
+    // Brief 300ms occlusion dip to none (< 360ms default holdGraceMs) -> keeps candidate
+    const noneProbs = new Array(WORD_IDS.length + 1).fill(0);
+    noneProbs[0] = 1;
+    evts = decoder.stepProbabilities(noneProbs, 300);
+    assert.equal(evts[0]?.type, 'candidate');
+
+    // Recovers at t=520 with maintain confidence (0.56 >= 0.52) -> locks uong!
+    evts = decoder.stepProbabilities(makeProbs(uongIdx, 0.56, 1, 0.15), 520);
+    assert.equal(evts[0]?.type, 'locked');
+    if (evts[0]?.type === 'locked') {
+      assert.equal(evts[0].word, 'uong');
+    }
+  });
+
   it('verifies 100% golden argmax parity across >= 20 samples and MediaPipeLiteRtEngine info', async () => {
     const labels = JSON.parse(
       fs.readFileSync(path.join(ROOT_DIR, 'docs/spec/recognizer-bundle/labels.json'), 'utf8')

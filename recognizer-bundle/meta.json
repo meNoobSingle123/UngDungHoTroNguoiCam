@@ -17,7 +17,7 @@
     {
       "id": "cam_on",
       "enabled": true,
-      "valAcc": 0.9412
+      "valAcc": 1.0
     },
     {
       "id": "xin_loi",
@@ -30,19 +30,19 @@
       "valAcc": 1.0
     },
     {
-      "id": "ban",
+      "id": "cho",
       "enabled": false,
-      "valAcc": 0.0
+      "valAcc": 0.8125
     },
     {
       "id": "co",
       "enabled": true,
-      "valAcc": 0.9167
+      "valAcc": 1.0
     },
     {
-      "id": "khong",
+      "id": "khong_can",
       "enabled": false,
-      "valAcc": 0.0
+      "valAcc": 0.8333
     },
     {
       "id": "muon",
@@ -52,7 +52,7 @@
     {
       "id": "an",
       "enabled": true,
-      "valAcc": 0.9375
+      "valAcc": 1.0
     },
     {
       "id": "uong",
@@ -61,8 +61,8 @@
     },
     {
       "id": "nuoc",
-      "enabled": true,
-      "valAcc": 0.9167
+      "enabled": false,
+      "valAcc": 0.8333
     },
     {
       "id": "mua",
@@ -70,19 +70,19 @@
       "valAcc": 1.0
     },
     {
-      "id": "bao_nhieu",
-      "enabled": false,
-      "valAcc": 0.0
+      "id": "can",
+      "enabled": true,
+      "valAcc": 1.0
     },
     {
-      "id": "tien",
-      "enabled": false,
-      "valAcc": 0.0
+      "id": "pho",
+      "enabled": true,
+      "valAcc": 1.0
     },
     {
       "id": "dau",
-      "enabled": false,
-      "valAcc": 0.7857
+      "enabled": true,
+      "valAcc": 1.0
     },
     {
       "id": "bac_si",
@@ -96,8 +96,8 @@
     },
     {
       "id": "di",
-      "enabled": false,
-      "valAcc": 0.8235
+      "enabled": true,
+      "valAcc": 0.9412
     },
     {
       "id": "nha",
@@ -105,9 +105,9 @@
       "valAcc": 0.9474
     },
     {
-      "id": "doi",
+      "id": "benh_vien",
       "enabled": false,
-      "valAcc": 0.0
+      "valAcc": 0.8947
     }
   ]
 }

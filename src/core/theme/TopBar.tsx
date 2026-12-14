@@ -10,7 +10,12 @@ export function TopBar({ title }: TopBarProps): React.ReactElement {
   const theme = useAppTheme();
 
   return (
-    <View style={[styles.container, { backgroundColor: theme.colors.bg }]}>
+    <View
+      style={[
+        styles.container,
+        { backgroundColor: theme.isHighContrast ? theme.colors.bg : '#F8FAFC' },
+      ]}
+    >
       <View style={styles.row}>
         <AppText
           variant="title"

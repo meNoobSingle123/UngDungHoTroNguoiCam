@@ -121,12 +121,17 @@ object FeaturePipelineParityCheck {
       checkClose(0.0f, seq[row5 + idx], 1e-6f, "cut_hip_$idx")
     }
 
+    // Verify linear resampling keeps smooth non-zero velocity across every step t=1..29
+    for (t in 1 until 30) {
+      val vy = seq[t * 262 + 160]
+      checkClose(-0.011936f, vy, 1e-4f, "smooth_vel_l_y_t$t")
+    }
     checkClose(0.0f, seq[row5 + 159], 1e-4f, "vel_l_x")
-    checkClose(-0.038462f, seq[row5 + 160], 1e-4f, "vel_l_y")
+    checkClose(-0.011936f, seq[row5 + 160], 1e-4f, "vel_l_y")
 
     val row10 = 10 * 262
     val expectedSemantic10 = floatArrayOf(
-      1.018822f, 0.58709f, 0.078116f, 1.225135f, 0.734807f, 0.078116f, 1.026282f, 0.172521f, 0.172522f
+      1.015357f, 0.585014f, 0.078116f, 1.228769f, 0.737727f, 0.078116f, 1.0281f, 0.172521f, 0.172522f
     )
     for (i in expectedSemantic10.indices) {
       checkClose(expectedSemantic10[i], seq[row10 + 249 + i], 1e-4f, "semantic_$i")
@@ -136,18 +141,67 @@ object FeaturePipelineParityCheck {
     for (v in seq) {
       sumAbs += abs(v.toDouble())
     }
-    check(abs(sumAbs - 1556.327637) < 0.01, "sum_abs mismatch: $sumAbs")
+    check(abs(sumAbs - 1556.207434) < 0.01, "sum_abs mismatch: $sumAbs")
 
     val emptySel = tracker.processFrame(
       poses = emptyList(),
       hands = listOf(DetectedHand(makeHand(0.50f, 0.50f), "left", 0.99f)),
     )
     check(!emptySel.hasPrimaryPose && !emptySel.hasLeftHand && !emptySel.hasRightHand, "isolated hand not rejected")
+
+    // Verify IsotropicSquareCoords keeps physical nose_y/shoulderW identical across 3:4 Portrait and 4:3 Landscape
+    val portraitW = 480
+    val portraitH = 640
+    val rawPortraitPose = makePose(cx = 0.50f, cy = 0.45f, sw = 0.24f)
+    // In a 3:4 portrait frame, physical -0.58 * shoulderW_px corresponds to normalized dy = -0.58 * 0.24 * (480/640)
+    rawPortraitPose[0 * 4 + 1] = 0.45f - 0.24f * 0.58f * (portraitW.toFloat() / portraitH.toFloat())
+    val isoPortraitPose = IsotropicSquareCoords.poseToSquare(rawPortraitPose, portraitW, portraitH)
+    val isoTracker = PrimarySignerTracker()
+    val portraitSel = isoTracker.processFrame(listOf(isoPortraitPose), emptyList())
+    check(portraitSel.hasPrimaryPose, "portrait isotropic pose missing")
+    val portraitFeat = FeatureExtractor262.extractStaticFrame262(portraitSel)
+    checkClose(-0.58f, portraitFeat[127], 1e-4f, "portrait_isotropic_nose_y")
+    checkClose(
+      rawPortraitPose[11 * 4],
+      IsotropicSquareCoords.xFromSquare(isoPortraitPose[11 * 4], portraitW, portraitH),
+      1e-5f,
+      "portrait_x_roundtrip",
+    )
+    checkClose(
+      rawPortraitPose[0 * 4 + 1],
+      IsotropicSquareCoords.yFromSquare(isoPortraitPose[0 * 4 + 1], portraitW, portraitH),
+      1e-5f,
+      "portrait_y_roundtrip",
+    )
+
+    // Verify solo signer tilted 45-deg / raised hand (drift 0.85 * torsoScale) is accepted when no bystander exists
+    val soloTracker = PrimarySignerTracker()
+    val soloPose = makePose(
+      cx = 0.50f,
+      cy = 0.55f,
+      sw = 0.14f,
+      wl = 0.58f to 0.65f,
+      wr = 0.42f to 0.62f,
+    )
+    val raisedUongHand = DetectedHand(
+      landmarks = makeHand(0.42f, 0.62f - 0.85f * 0.14f),
+      handedness = "right",
+      score = 0.85f,
+    )
+    val soloSel = soloTracker.processFrame(listOf(soloPose), listOf(raisedUongHand))
+    check(soloSel.hasPrimaryPose && soloSel.hasRightHand, "solo tilted raised hand should be accepted")
+
+    // Verify 1-handed phone hold (secondary shoulder partially near frame edge vis=0.24) is accepted solo
+    val oneHandPose = makePose(cx = 0.46f, cy = 0.48f, sw = 0.24f)
+    oneHandPose[11 * 4 + 3] = 0.24f
+    val oneHandTracker = PrimarySignerTracker()
+    val oneHandSel = oneHandTracker.processFrame(listOf(oneHandPose), emptyList())
+    check(oneHandSel.hasPrimaryPose, "solo 1-handed partial secondary shoulder should be accepted")
   }
 
   @JvmStatic
   fun main(args: Array<String>) {
     runAll()
-    println("KOTLIN_PARITY_PASS sumAbs=1556.3276")
+    println("KOTLIN_PARITY_PASS sumAbs=1556.2074")
   }
 }

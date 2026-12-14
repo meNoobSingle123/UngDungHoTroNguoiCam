@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 import {
   CardStore,
+  createHermesSafeUuid,
   MAX_CARD_CONTENT_LENGTH,
   MAX_PINNED_CARDS,
   UNDO_DELETE_WINDOW_MS,
@@ -69,6 +70,27 @@ describe('U-05 Cards store, default seeds, 5s undo, pin <= 8', () => {
     // Undo after 5000ms fails
     store.deleteCard(mine.id, 10000);
     assert.equal(store.undoDelete(10000 + UNDO_DELETE_WINDOW_MS + 1), null);
+  });
+
+  it('creates cards cleanly when globalThis.crypto is undefined (Android Hermes parity)', () => {
+    const originalCrypto = Object.getOwnPropertyDescriptor(globalThis, 'crypto');
+    Object.defineProperty(globalThis, 'crypto', {
+      value: undefined,
+      configurable: true,
+      writable: true,
+    });
+    try {
+      const id = createHermesSafeUuid();
+      assert.match(id, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+      const store = new CardStore({ defaultCards, syncEnabled: false });
+      const created = store.createCard({ content: 'Tôi cần giúp đỡ', topic: 'Y tế' }, 1000);
+      assert.match(created.id, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+      assert.equal(store.listVisibleCards({ scope: 'mine' }).length, 1);
+    } finally {
+      if (originalCrypto) {
+        Object.defineProperty(globalThis, 'crypto', originalCrypto);
+      }
+    }
   });
 });
 

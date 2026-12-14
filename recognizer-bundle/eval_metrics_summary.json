@@ -2,75 +2,144 @@
   "stage": "stage2",
   "splitMode": "vsl2_manifest",
   "dialect": "HCM",
-  "selectedBackbone": "tcn_bigru",
+  "selectedBackbone": "conformer",
   "leaderboard": [
     {
-      "backbone": "tcn_bigru",
-      "params": 431829,
+      "backbone": "conformer",
+      "params": 567676,
       "epochsTrained": 80,
-      "bestValAcc": 0.9012,
-      "testAcc": 0.8903,
-      "testMacroF1": 0.9019,
-      "temperature": 1.075,
-      "tfliteKB": 699.0,
+      "bestValAcc": 0.9417,
+      "testAcc": 0.9218,
+      "testMacroF1": 0.9352,
+      "temperature": 1.0,
+      "tfliteKB": 2291.0,
       "latencyMs": {
-        "p50Ms": 0.512,
-        "p95Ms": 0.557,
-        "meanMs": 0.514
+        "p50Ms": 0.542,
+        "p95Ms": 0.692,
+        "meanMs": 0.555
       },
-      "trainSeconds": 232.6,
-      "compositeScore": 0.8827,
+      "trainSeconds": 219.2,
+      "compositeScore": 0.9296,
       "operatingPoint": {
-        "acceptedWordPrecision": 0.9941,
-        "wordAcceptRate": 0.8995,
-        "noneFalsePositiveRate": 0.1875,
-        "expectedCalibrationError": 0.0198
+        "acceptedWordPrecision": 0.9839,
+        "wordAcceptRate": 0.9614,
+        "noneFalsePositiveRate": 0.0625,
+        "expectedCalibrationError": 0.0447
       }
     },
     {
-      "backbone": "bigru_only",
-      "params": 203477,
-      "epochsTrained": 55,
-      "bestValAcc": 0.9302,
-      "testAcc": 0.8861,
-      "testMacroF1": 0.9013,
-      "temperature": 1.0,
-      "tfliteKB": 456.0,
+      "backbone": "tcn_bigru",
+      "params": 454716,
+      "epochsTrained": 80,
+      "bestValAcc": 0.9417,
+      "testAcc": 0.9218,
+      "testMacroF1": 0.9292,
+      "temperature": 0.95,
+      "tfliteKB": 2042.4,
       "latencyMs": {
-        "p50Ms": 0.346,
-        "p95Ms": 0.39,
-        "meanMs": 0.35
+        "p50Ms": 0.85,
+        "p95Ms": 0.965,
+        "meanMs": 0.867
       },
-      "trainSeconds": 190.9,
-      "compositeScore": 0.8804,
+      "trainSeconds": 280.4,
+      "compositeScore": 0.9275,
       "operatingPoint": {
-        "acceptedWordPrecision": 0.9876,
-        "wordAcceptRate": 0.8519,
-        "noneFalsePositiveRate": 0.1875,
-        "expectedCalibrationError": 0.0356
+        "acceptedWordPrecision": 0.9713,
+        "wordAcceptRate": 0.9421,
+        "noneFalsePositiveRate": 0.0625,
+        "expectedCalibrationError": 0.0257
+      }
+    },
+    {
+      "backbone": "mstcn_transformer",
+      "params": 564092,
+      "epochsTrained": 80,
+      "bestValAcc": 0.9372,
+      "testAcc": 0.9283,
+      "testMacroF1": 0.94,
+      "temperature": 1.0,
+      "tfliteKB": 2272.1,
+      "latencyMs": {
+        "p50Ms": 0.573,
+        "p95Ms": 0.678,
+        "meanMs": 0.569
+      },
+      "trainSeconds": 196.9,
+      "compositeScore": 0.9134,
+      "operatingPoint": {
+        "acceptedWordPrecision": 0.9837,
+        "wordAcceptRate": 0.9459,
+        "noneFalsePositiveRate": 0.1667,
+        "expectedCalibrationError": 0.0442
+      }
+    },
+    {
+      "backbone": "part_fusion_net",
+      "params": 425484,
+      "epochsTrained": 80,
+      "bestValAcc": 0.9507,
+      "testAcc": 0.9153,
+      "testMacroF1": 0.9298,
+      "temperature": 0.95,
+      "tfliteKB": 1722.5,
+      "latencyMs": {
+        "p50Ms": 0.482,
+        "p95Ms": 0.558,
+        "meanMs": 0.483
+      },
+      "trainSeconds": 167.6,
+      "compositeScore": 0.9123,
+      "operatingPoint": {
+        "acceptedWordPrecision": 0.9757,
+        "wordAcceptRate": 0.9537,
+        "noneFalsePositiveRate": 0.125,
+        "expectedCalibrationError": 0.0445
       }
     },
     {
       "backbone": "tcn_only",
-      "params": 357077,
-      "epochsTrained": 35,
-      "bestValAcc": 0.9128,
-      "testAcc": 0.8481,
-      "testMacroF1": 0.8635,
-      "temperature": 1.0,
-      "tfliteKB": 386.9,
+      "params": 365973,
+      "epochsTrained": 80,
+      "bestValAcc": 0.9238,
+      "testAcc": 0.8958,
+      "testMacroF1": 0.9141,
+      "temperature": 0.925,
+      "tfliteKB": 1449.7,
       "latencyMs": {
-        "p50Ms": 0.304,
-        "p95Ms": 0.348,
-        "meanMs": 0.31
+        "p50Ms": 0.288,
+        "p95Ms": 0.359,
+        "meanMs": 0.302
       },
-      "trainSeconds": 48.5,
-      "compositeScore": 0.845,
+      "trainSeconds": 92.3,
+      "compositeScore": 0.9105,
       "operatingPoint": {
-        "acceptedWordPrecision": 0.9641,
-        "wordAcceptRate": 0.8836,
-        "noneFalsePositiveRate": 0.2083,
-        "expectedCalibrationError": 0.0524
+        "acceptedWordPrecision": 0.9742,
+        "wordAcceptRate": 0.8996,
+        "noneFalsePositiveRate": 0.0625,
+        "expectedCalibrationError": 0.0347
+      }
+    },
+    {
+      "backbone": "bigru_only",
+      "params": 216469,
+      "epochsTrained": 80,
+      "bestValAcc": 0.9283,
+      "testAcc": 0.9088,
+      "testMacroF1": 0.924,
+      "temperature": 0.875,
+      "tfliteKB": 1079.9,
+      "latencyMs": {
+        "p50Ms": 0.815,
+        "p95Ms": 0.93,
+        "meanMs": 0.828
+      },
+      "trainSeconds": 217.5,
+      "compositeScore": 0.9074,
+      "operatingPoint": {
+        "acceptedWordPrecision": 0.9749,
+        "wordAcceptRate": 0.9228,
+        "noneFalsePositiveRate": 0.125,
+        "expectedCalibrationError": 0.0323
       }
     }
   ],
@@ -78,28 +147,50 @@
     "skipped": true,
     "reason": "vsl-v2 khong co signer_id that trong train.json/test.json (bo GroupKFold gia)."
   },
-  "trainSamples": 3890,
-  "valSamples": 172,
-  "testSamples": 237,
+  "trainSamples": 5200,
+  "valSamples": 223,
+  "testSamples": 307,
   "uniqueSignersTotal": 2,
   "testSigners": [
     "vsl2_test"
   ],
-  "temperature": 1.075,
-  "testAccuracy": 0.8903,
-  "testMacroF1": 0.9019,
+  "temperature": 1.0,
+  "testAccuracy": 0.9218,
+  "testMacroF1": 0.9352,
   "tfliteLatencyMs": {
-    "p50Ms": 0.512,
-    "p95Ms": 0.557,
-    "meanMs": 0.514
+    "p50Ms": 0.542,
+    "p95Ms": 0.692,
+    "meanMs": 0.555
   },
   "decoderOperatingPoint": {
-    "acceptedWordPrecision": 0.9941,
-    "wordAcceptRate": 0.8995,
-    "noneFalsePositiveRate": 0.1875,
-    "expectedCalibrationError": 0.0198
+    "acceptedWordPrecision": 0.9839,
+    "wordAcceptRate": 0.9614,
+    "noneFalsePositiveRate": 0.0625,
+    "expectedCalibrationError": 0.0447
   },
   "perWordTable": [
+    {
+      "word": "cam_on",
+      "support": 17,
+      "accuracy": 1.0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "meanConf": 0.9642,
+      "errors": 0,
+      "status": "STRONG (>=95%)"
+    },
+    {
+      "word": "dau",
+      "support": 14,
+      "accuracy": 1.0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "meanConf": 0.9599,
+      "errors": 0,
+      "status": "STRONG (>=95%)"
+    },
     {
       "word": "toi",
       "support": 5,
@@ -107,7 +198,18 @@
       "precision": 1.0,
       "recall": 1.0,
       "f1": 1.0,
-      "meanConf": 0.9552,
+      "meanConf": 0.9721,
+      "errors": 0,
+      "status": "STRONG (>=95%)"
+    },
+    {
+      "word": "uong",
+      "support": 13,
+      "accuracy": 1.0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "meanConf": 0.9633,
       "errors": 0,
       "status": "STRONG (>=95%)"
     },
@@ -118,7 +220,29 @@
       "precision": 1.0,
       "recall": 1.0,
       "f1": 1.0,
-      "meanConf": 0.9505,
+      "meanConf": 0.9749,
+      "errors": 0,
+      "status": "STRONG (>=95%)"
+    },
+    {
+      "word": "xin_loi",
+      "support": 14,
+      "accuracy": 1.0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "meanConf": 0.9664,
+      "errors": 0,
+      "status": "STRONG (>=95%)"
+    },
+    {
+      "word": "an",
+      "support": 16,
+      "accuracy": 1.0,
+      "precision": 0.9412,
+      "recall": 1.0,
+      "f1": 0.9697,
+      "meanConf": 0.9474,
       "errors": 0,
       "status": "STRONG (>=95%)"
     },
@@ -129,18 +253,7 @@
       "precision": 0.9412,
       "recall": 1.0,
       "f1": 0.9697,
-      "meanConf": 0.9559,
-      "errors": 0,
-      "status": "STRONG (>=95%)"
-    },
-    {
-      "word": "xin_loi",
-      "support": 14,
-      "accuracy": 1.0,
-      "precision": 0.875,
-      "recall": 1.0,
-      "f1": 0.9333,
-      "meanConf": 0.8228,
+      "meanConf": 0.9647,
       "errors": 0,
       "status": "STRONG (>=95%)"
     },
@@ -148,21 +261,32 @@
       "word": "giup_do",
       "support": 13,
       "accuracy": 1.0,
-      "precision": 0.8667,
+      "precision": 0.9286,
       "recall": 1.0,
-      "f1": 0.9286,
-      "meanConf": 0.9642,
+      "f1": 0.963,
+      "meanConf": 0.9629,
       "errors": 0,
       "status": "STRONG (>=95%)"
     },
     {
-      "word": "uong",
-      "support": 13,
+      "word": "can",
+      "support": 12,
       "accuracy": 1.0,
-      "precision": 0.8667,
+      "precision": 0.9231,
       "recall": 1.0,
-      "f1": 0.9286,
-      "meanConf": 0.941,
+      "f1": 0.96,
+      "meanConf": 0.9644,
+      "errors": 0,
+      "status": "STRONG (>=95%)"
+    },
+    {
+      "word": "co",
+      "support": 12,
+      "accuracy": 1.0,
+      "precision": 0.9231,
+      "recall": 1.0,
+      "f1": 0.96,
+      "meanConf": 0.9282,
       "errors": 0,
       "status": "STRONG (>=95%)"
     },
@@ -170,10 +294,21 @@
       "word": "bac_si",
       "support": 14,
       "accuracy": 1.0,
-      "precision": 0.8235,
+      "precision": 0.875,
       "recall": 1.0,
-      "f1": 0.9032,
-      "meanConf": 0.9706,
+      "f1": 0.9333,
+      "meanConf": 0.9633,
+      "errors": 0,
+      "status": "STRONG (>=95%)"
+    },
+    {
+      "word": "pho",
+      "support": 11,
+      "accuracy": 1.0,
+      "precision": 0.8462,
+      "recall": 1.0,
+      "f1": 0.9167,
+      "meanConf": 0.9575,
       "errors": 0,
       "status": "STRONG (>=95%)"
     },
@@ -181,10 +316,10 @@
       "word": "mua",
       "support": 4,
       "accuracy": 1.0,
-      "precision": 0.4444,
+      "precision": 0.8,
       "recall": 1.0,
-      "f1": 0.6154,
-      "meanConf": 0.9544,
+      "f1": 0.8889,
+      "meanConf": 0.9537,
       "errors": 0,
       "status": "STRONG (>=95%)"
     },
@@ -192,273 +327,206 @@
       "word": "nha",
       "support": 19,
       "accuracy": 0.9474,
-      "precision": 0.9474,
-      "recall": 0.9474,
-      "f1": 0.9474,
-      "meanConf": 0.8762,
-      "errors": 1,
-      "status": "PASS (>=90%)"
-    },
-    {
-      "word": "cam_on",
-      "support": 17,
-      "accuracy": 0.9412,
-      "precision": 0.9412,
-      "recall": 0.9412,
-      "f1": 0.9412,
-      "meanConf": 0.8601,
-      "errors": 1,
-      "status": "PASS (>=90%)"
-    },
-    {
-      "word": "an",
-      "support": 16,
-      "accuracy": 0.9375,
-      "precision": 0.8824,
-      "recall": 0.9375,
-      "f1": 0.9091,
-      "meanConf": 0.8775,
-      "errors": 1,
-      "status": "PASS (>=90%)"
-    },
-    {
-      "word": "co",
-      "support": 12,
-      "accuracy": 0.9167,
       "precision": 1.0,
-      "recall": 0.9167,
-      "f1": 0.9565,
-      "meanConf": 0.9044,
-      "errors": 1,
-      "status": "PASS (>=90%)"
-    },
-    {
-      "word": "nuoc",
-      "support": 12,
-      "accuracy": 0.9167,
-      "precision": 0.9167,
-      "recall": 0.9167,
-      "f1": 0.9167,
-      "meanConf": 0.8772,
+      "recall": 0.9474,
+      "f1": 0.973,
+      "meanConf": 0.9082,
       "errors": 1,
       "status": "PASS (>=90%)"
     },
     {
       "word": "di",
       "support": 17,
-      "accuracy": 0.8235,
-      "precision": 0.875,
-      "recall": 0.8235,
-      "f1": 0.8485,
-      "meanConf": 0.8165,
-      "errors": 3,
+      "accuracy": 0.9412,
+      "precision": 0.9412,
+      "recall": 0.9412,
+      "f1": 0.9412,
+      "meanConf": 0.8937,
+      "errors": 1,
+      "status": "PASS (>=90%)"
+    },
+    {
+      "word": "benh_vien",
+      "support": 19,
+      "accuracy": 0.8947,
+      "precision": 0.8095,
+      "recall": 0.8947,
+      "f1": 0.85,
+      "meanConf": 0.8629,
+      "errors": 2,
+      "status": "BORDERLINE (85-89%)"
+    },
+    {
+      "word": "khong_can",
+      "support": 12,
+      "accuracy": 0.8333,
+      "precision": 0.8333,
+      "recall": 0.8333,
+      "f1": 0.8333,
+      "meanConf": 0.8269,
+      "errors": 2,
       "status": "WEAK (<85% - QUAY THEM)"
     },
     {
-      "word": "dau",
-      "support": 14,
-      "accuracy": 0.7857,
-      "precision": 0.9167,
-      "recall": 0.7857,
-      "f1": 0.8462,
-      "meanConf": 0.8094,
+      "word": "nuoc",
+      "support": 12,
+      "accuracy": 0.8333,
+      "precision": 0.7692,
+      "recall": 0.8333,
+      "f1": 0.8,
+      "meanConf": 0.8199,
+      "errors": 2,
+      "status": "WEAK (<85% - QUAY THEM)"
+    },
+    {
+      "word": "cho",
+      "support": 16,
+      "accuracy": 0.8125,
+      "precision": 0.9286,
+      "recall": 0.8125,
+      "f1": 0.8667,
+      "meanConf": 0.787,
       "errors": 3,
       "status": "WEAK (<85% - QUAY THEM)"
     },
     {
       "word": "none",
       "support": 48,
-      "accuracy": 0.6875,
-      "precision": 0.9167,
-      "recall": 0.6875,
-      "f1": 0.7857,
-      "meanConf": 0.6392,
-      "errors": 15,
+      "accuracy": 0.7292,
+      "precision": 0.9211,
+      "recall": 0.7292,
+      "f1": 0.814,
+      "meanConf": 0.6724,
+      "errors": 13,
       "status": "WEAK (<85% - QUAY THEM)"
-    },
-    {
-      "word": "ban",
-      "support": 0,
-      "accuracy": 0.0,
-      "precision": 0.0,
-      "recall": 0.0,
-      "f1": 0.0,
-      "meanConf": 0.0,
-      "errors": 0,
-      "status": "CHUA_CO_DU_LIEU"
-    },
-    {
-      "word": "bao_nhieu",
-      "support": 0,
-      "accuracy": 0.0,
-      "precision": 0.0,
-      "recall": 0.0,
-      "f1": 0.0,
-      "meanConf": 0.0,
-      "errors": 0,
-      "status": "CHUA_CO_DU_LIEU"
-    },
-    {
-      "word": "doi",
-      "support": 0,
-      "accuracy": 0.0,
-      "precision": 0.0,
-      "recall": 0.0,
-      "f1": 0.0,
-      "meanConf": 0.0,
-      "errors": 0,
-      "status": "CHUA_CO_DU_LIEU"
-    },
-    {
-      "word": "khong",
-      "support": 0,
-      "accuracy": 0.0,
-      "precision": 0.0,
-      "recall": 0.0,
-      "f1": 0.0,
-      "meanConf": 0.0,
-      "errors": 0,
-      "status": "CHUA_CO_DU_LIEU"
-    },
-    {
-      "word": "tien",
-      "support": 0,
-      "accuracy": 0.0,
-      "precision": 0.0,
-      "recall": 0.0,
-      "f1": 0.0,
-      "meanConf": 0.0,
-      "errors": 0,
-      "status": "CHUA_CO_DU_LIEU"
     }
   ],
   "perWordValAcc": {
+    "cam_on": 1.0,
+    "dau": 1.0,
     "toi": 1.0,
-    "xin_chao": 1.0,
-    "muon": 1.0,
-    "xin_loi": 1.0,
-    "giup_do": 1.0,
     "uong": 1.0,
+    "xin_chao": 1.0,
+    "xin_loi": 1.0,
+    "an": 1.0,
+    "muon": 1.0,
+    "giup_do": 1.0,
+    "can": 1.0,
+    "co": 1.0,
     "bac_si": 1.0,
+    "pho": 1.0,
     "mua": 1.0,
     "nha": 0.9474,
-    "cam_on": 0.9412,
-    "an": 0.9375,
-    "co": 0.9167,
-    "nuoc": 0.9167,
-    "di": 0.8235,
-    "dau": 0.7857,
-    "none": 0.6875,
-    "ban": 0.0,
-    "bao_nhieu": 0.0,
-    "doi": 0.0,
-    "khong": 0.0,
-    "tien": 0.0
+    "di": 0.9412,
+    "benh_vien": 0.8947,
+    "khong_can": 0.8333,
+    "nuoc": 0.8333,
+    "cho": 0.8125,
+    "none": 0.7292
   },
   "lightingBreakdown": {
     "normal (70-170)": {
-      "count": 235,
-      "accuracy": 0.8936
+      "count": 306,
+      "accuracy": 0.9216
     },
     "bright (>170)": {
-      "count": 2,
-      "accuracy": 0.5
+      "count": 1,
+      "accuracy": 1.0
     }
   },
   "perSignerBreakdown": {
     "vsl2_test": {
-      "clips": 237,
-      "accuracy": 0.8903
+      "clips": 307,
+      "accuracy": 0.9218
     }
   },
   "topConfusions": [
     {
-      "true": "di",
-      "predicted": "mua",
+      "true": "none",
+      "predicted": "benh_vien",
       "count": 3
     },
     {
       "true": "none",
-      "predicted": "xin_loi",
+      "predicted": "khong_can",
       "count": 2
+    },
+    {
+      "true": "none",
+      "predicted": "pho",
+      "count": 2
+    },
+    {
+      "true": "cho",
+      "predicted": "nuoc",
+      "count": 2
+    },
+    {
+      "true": "none",
+      "predicted": "cho",
+      "count": 1
+    },
+    {
+      "true": "none",
+      "predicted": "co",
+      "count": 1
     },
     {
       "true": "none",
       "predicted": "an",
-      "count": 2
+      "count": 1
     },
     {
       "true": "none",
-      "predicted": "mua",
-      "count": 2
-    },
-    {
-      "true": "none",
-      "predicted": "giup_do",
-      "count": 2
-    },
-    {
-      "true": "none",
-      "predicted": "di",
-      "count": 2
-    },
-    {
-      "true": "dau",
-      "predicted": "none",
-      "count": 2
-    },
-    {
-      "true": "none",
-      "predicted": "cam_on",
+      "predicted": "nuoc",
       "count": 1
     }
   ],
-  "misclassifiedCount": 26,
+  "misclassifiedCount": 24,
   "activeWords": [
     "xin_chao",
     "cam_on",
     "xin_loi",
     "toi",
-    "ban",
+    "cho",
     "co",
-    "khong",
+    "khong_can",
     "muon",
     "an",
     "uong",
     "nuoc",
     "mua",
-    "bao_nhieu",
-    "tien",
+    "can",
+    "pho",
     "dau",
     "bac_si",
     "giup_do",
     "di",
     "nha",
-    "doi"
+    "benh_vien"
   ],
   "trainedWords": [
     "xin_chao",
     "cam_on",
     "xin_loi",
     "toi",
+    "cho",
     "co",
+    "khong_can",
     "muon",
     "an",
     "uong",
     "nuoc",
     "mua",
+    "can",
+    "pho",
     "dau",
     "bac_si",
     "giup_do",
     "di",
-    "nha"
+    "nha",
+    "benh_vien"
   ],
-  "untrainedWords": [
-    "ban",
-    "khong",
-    "bao_nhieu",
-    "tien",
-    "doi"
-  ],
-  "tfliteBytes": 715792
+  "untrainedWords": [],
+  "tfliteBytes": 2345980
 }

@@ -1,7 +1,7 @@
 // Read-only for UI; changes require a Pull Request approved by both UI and AI owners.
 export const WORD_IDS = [
-  'xin_chao','cam_on','xin_loi','toi','ban','co','khong','muon','an','uong',
-  'nuoc','mua','bao_nhieu','tien','dau','bac_si','giup_do','di','nha','doi',
+  'xin_chao','cam_on','xin_loi','toi','cho','co','khong_can','muon','an','uong',
+  'nuoc','mua','can','pho','dau','bac_si','giup_do','di','nha','benh_vien',
 ] as const;
 export type WordId = typeof WORD_IDS[number];
 

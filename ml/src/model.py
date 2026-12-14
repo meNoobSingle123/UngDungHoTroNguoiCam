@@ -11,7 +11,23 @@ import numpy as np
 from .features import FEATURE_DIM, WINDOW_STEPS
 
 
-SUPPORTED_BACKBONES = ("tcn_bigru", "tcn_only", "bigru_only")
+SUPPORTED_BACKBONES = (
+    "conformer",
+    "mstcn_transformer",
+    "part_fusion_net",
+    "tcn_bigru",
+    "bigru_only",
+    "tcn_only",
+)
+
+BACKBONE_DESCRIPTIONS: Dict[str, str] = {
+    "conformer": "Mobile Conformer (Multi-Stream + MHSA + DepthwiseConv1D + Attention Pool)",
+    "mstcn_transformer": "Multi-Scale TCN (k=3,5,7) + Transformer Encoder + Attention Pool",
+    "part_fusion_net": "Part-Aware 4-Stream (LH/RH/Pose/Motion) + SE + MS-TCN + Attention Pool",
+    "tcn_bigru": "Multi-Stream Dilated TCN + BiGRU + Attention Pool",
+    "bigru_only": "Baseline Bidirectional GRU (classic reference)",
+    "tcn_only": "Baseline Dilated TCN (classic reference)",
+}
 
 
 def softmax_logits(logits: np.ndarray, temperature: float = 1.0) -> np.ndarray:
@@ -139,16 +155,289 @@ def evaluate_decoder_operating_point(
     }
 
 
+_FEATURE_SLICE_CLS: Any = None
+_SCALED_DOT_ATTN_CLS: Any = None
+
+
+def _get_feature_slice_layer_cls() -> Any:
+    """Return a cached Keras-serializable feature-axis slice layer (maps to TFLite STRIDED_SLICE)."""
+    global _FEATURE_SLICE_CLS
+    if _FEATURE_SLICE_CLS is not None:
+        return _FEATURE_SLICE_CLS
+
+    import tensorflow as tf
+    from tensorflow.keras import layers
+
+    register = getattr(getattr(tf.keras, "saving", None), "register_keras_serializable", None)
+    if register is None:
+        register = tf.keras.utils.register_keras_serializable
+
+    @register(package="HandTalk", name="FeatureSlice")
+    class FeatureSlice(layers.Layer):
+        def __init__(self, start: int, end: int, **kwargs: Any) -> None:
+            super().__init__(**kwargs)
+            self.start = int(start)
+            self.end = int(end)
+
+        def call(self, inputs: Any) -> Any:
+            return inputs[:, :, self.start : self.end]
+
+        def compute_output_shape(self, input_shape: Any) -> Any:
+            return (input_shape[0], input_shape[1], self.end - self.start)
+
+        def get_config(self) -> Dict[str, Any]:
+            cfg = super().get_config()
+            cfg.update({"start": self.start, "end": self.end})
+            return cfg
+
+    _FEATURE_SLICE_CLS = FeatureSlice
+    return _FEATURE_SLICE_CLS
+
+
+def _get_scaled_dot_attn_layer_cls() -> Any:
+    """Return a cached Keras-serializable scaled dot-product attention op using pure TFLite BUILTINS."""
+    global _SCALED_DOT_ATTN_CLS
+    if _SCALED_DOT_ATTN_CLS is not None:
+        return _SCALED_DOT_ATTN_CLS
+
+    import tensorflow as tf
+    from tensorflow.keras import layers
+
+    register = getattr(getattr(tf.keras, "saving", None), "register_keras_serializable", None)
+    if register is None:
+        register = tf.keras.utils.register_keras_serializable
+
+    @register(package="HandTalk", name="ScaledDotProductAttn")
+    class ScaledDotProductAttn(layers.Layer):
+        def __init__(self, head_dim: int, **kwargs: Any) -> None:
+            super().__init__(**kwargs)
+            self.head_dim = int(head_dim)
+            self.scale = float(head_dim) ** -0.5
+
+        def call(self, inputs: Any) -> Any:
+            q, k, v = inputs
+            scores = tf.matmul(q, k, transpose_b=True) * tf.cast(self.scale, q.dtype)
+            weights = tf.nn.softmax(scores, axis=-1)
+            return tf.matmul(weights, v)
+
+        def compute_output_shape(self, input_shape: Any) -> Any:
+            return input_shape[2]
+
+        def get_config(self) -> Dict[str, Any]:
+            cfg = super().get_config()
+            cfg.update({"head_dim": self.head_dim})
+            return cfg
+
+    _SCALED_DOT_ATTN_CLS = ScaledDotProductAttn
+    return _SCALED_DOT_ATTN_CLS
+
+
+def _mobile_mhsa_1d(
+    x: Any,
+    steps: int,
+    d_model: int,
+    num_heads: int,
+    reg: Any,
+    prefix: str,
+) -> Any:
+    """Pure TFLite-BUILTIN multi-head self-attention (avoids Keras 3 EinsumDense / SELECT_TF_OPS)."""
+    from tensorflow.keras import layers
+
+    head_dim = d_model // num_heads
+    ScaledDotProductAttn = _get_scaled_dot_attn_layer_cls()
+
+    q = layers.Dense(d_model, kernel_regularizer=reg, name=f"{prefix}_q")(x)
+    k = layers.Dense(d_model, kernel_regularizer=reg, name=f"{prefix}_k")(x)
+    v = layers.Dense(d_model, kernel_regularizer=reg, name=f"{prefix}_v")(x)
+
+    q = layers.Permute((2, 1, 3), name=f"{prefix}_q_perm")(
+        layers.Reshape((steps, num_heads, head_dim), name=f"{prefix}_q_rs")(q)
+    )
+    k = layers.Permute((2, 1, 3), name=f"{prefix}_k_perm")(
+        layers.Reshape((steps, num_heads, head_dim), name=f"{prefix}_k_rs")(k)
+    )
+    v = layers.Permute((2, 1, 3), name=f"{prefix}_v_perm")(
+        layers.Reshape((steps, num_heads, head_dim), name=f"{prefix}_v_rs")(v)
+    )
+
+    ctx = ScaledDotProductAttn(head_dim=head_dim, name=f"{prefix}_mhsa")([q, k, v])
+    ctx = layers.Permute((2, 1, 3), name=f"{prefix}_ctx_perm")(ctx)
+    ctx = layers.Reshape((steps, d_model), name=f"{prefix}_ctx_rs")(ctx)
+    return layers.Dense(d_model, kernel_regularizer=reg, name=f"{prefix}_out")(ctx)
+
+
+def _build_multi_stream_stem(
+    inp: Any,
+    d_model: int,
+    dropout_rate: float,
+    reg: Any,
+    use_se: bool = False,
+) -> Any:
+    """Project Left Hand, Right Hand, Pose/Face, and Motion/Distances with dedicated normalization.
+
+    Applying LayerNorm directly to the motion/distance slice ([159:258]) prevents tiny 0.03-0.08
+    velocities from being drowned out by 20x larger static coordinates.
+    """
+    from tensorflow.keras import layers
+
+    FeatureSlice = _get_feature_slice_layer_cls()
+
+    lh_pts = FeatureSlice(0, 63, name="slice_lh_pts")(inp)
+    lh_flg = FeatureSlice(258, 259, name="slice_lh_flag")(inp)
+    lh_in = layers.Concatenate(name="concat_lh")([lh_pts, lh_flg])
+    lh_emb = layers.Dense(48, activation="gelu", kernel_regularizer=reg, name="lh_proj")(lh_in)
+    lh_emb = layers.LayerNormalization(epsilon=1e-5, name="lh_ln")(lh_emb)
+
+    rh_pts = FeatureSlice(63, 126, name="slice_rh_pts")(inp)
+    rh_flg = FeatureSlice(259, 260, name="slice_rh_flag")(inp)
+    rh_in = layers.Concatenate(name="concat_rh")([rh_pts, rh_flg])
+    rh_emb = layers.Dense(48, activation="gelu", kernel_regularizer=reg, name="rh_proj")(rh_in)
+    rh_emb = layers.LayerNormalization(epsilon=1e-5, name="rh_ln")(rh_emb)
+
+    pose_pts = FeatureSlice(126, 159, name="slice_pose_pts")(inp)
+    pose_flg = FeatureSlice(260, 262, name="slice_pose_flag")(inp)
+    pose_in = layers.Concatenate(name="concat_pose")([pose_pts, pose_flg])
+    pose_emb = layers.Dense(32, activation="gelu", kernel_regularizer=reg, name="pose_proj")(pose_in)
+    pose_emb = layers.LayerNormalization(epsilon=1e-5, name="pose_ln")(pose_emb)
+
+    motion_in = FeatureSlice(159, 258, name="slice_motion_dist")(inp)
+    motion_norm = layers.LayerNormalization(epsilon=1e-5, name="motion_pre_ln")(motion_in)
+    motion_emb = layers.Dense(64, activation="gelu", kernel_regularizer=reg, name="motion_proj")(motion_norm)
+    motion_emb = layers.LayerNormalization(epsilon=1e-5, name="motion_ln")(motion_emb)
+
+    fused = layers.Concatenate(name="stream_concat")([lh_emb, rh_emb, pose_emb, motion_emb])
+    if use_se:
+        fused = _squeeze_excite_1d(fused, channels=192, prefix="stem_se", reg=reg)
+    x = layers.Dense(d_model, activation="gelu", kernel_regularizer=reg, name="spatial_proj")(fused)
+    x = layers.LayerNormalization(epsilon=1e-5, name="spatial_ln")(x)
+    if dropout_rate > 0.0:
+        x = layers.SpatialDropout1D(min(0.40, dropout_rate * 0.7), name="spatial_drop")(x)
+    return x
+
+
+def _squeeze_excite_1d(x: Any, channels: int, prefix: str, reg: Any) -> Any:
+    """Channel-wise Squeeze-and-Excitation using 100% TFLite-BUILTIN Keras layers."""
+    from tensorflow.keras import layers
+
+    se = layers.GlobalAveragePooling1D(name=f"{prefix}_gap")(x)
+    se = layers.Dense(max(16, channels // 4), activation="gelu", kernel_regularizer=reg, name=f"{prefix}_fc1")(se)
+    se = layers.Dense(channels, activation="sigmoid", kernel_regularizer=reg, name=f"{prefix}_fc2")(se)
+    se = layers.Reshape((1, channels), name=f"{prefix}_reshape")(se)
+    return layers.Multiply(name=f"{prefix}_scale")([x, se])
+
+
+def _attention_pool_1d(x: Any, hidden_units: int, prefix: str, reg: Any) -> Any:
+    """Learnable temporal attention pooling using 100% built-in Keras layers (TFLite BUILTINS)."""
+    from tensorflow.keras import layers
+
+    h = layers.Dense(hidden_units, activation="tanh", kernel_regularizer=reg, name=f"{prefix}_h")(x)
+    scores = layers.Dense(1, name=f"{prefix}_score")(h)
+    weights = layers.Softmax(axis=1, name=f"{prefix}_softmax")(scores)
+    weighted = layers.Multiply(name=f"{prefix}_mul")([x, weights])
+    pooled = layers.GlobalAveragePooling1D(name=f"{prefix}_avg")(weighted)
+    return layers.LayerNormalization(epsilon=1e-5, name=f"{prefix}_ln")(pooled)
+
+
+def _conformer_block(
+    x: Any,
+    steps: int,
+    d_model: int,
+    num_heads: int,
+    conv_kernel: int,
+    dropout_rate: float,
+    reg: Any,
+    prefix: str,
+) -> Any:
+    """Mobile Conformer block: Macaron FFN -> Builtin MHSA -> DepthwiseConv1D -> FFN."""
+    from tensorflow.keras import layers
+
+    # 1. Half-step FFN
+    ff1 = layers.LayerNormalization(epsilon=1e-5, name=f"{prefix}_ff1_ln")(x)
+    ff1 = layers.Dense(d_model * 2, activation="swish", kernel_regularizer=reg, name=f"{prefix}_ff1_up")(ff1)
+    if dropout_rate > 0.0:
+        ff1 = layers.Dropout(dropout_rate, name=f"{prefix}_ff1_drop")(ff1)
+    ff1 = layers.Dense(d_model, kernel_regularizer=reg, name=f"{prefix}_ff1_down")(ff1)
+    x = layers.Add(name=f"{prefix}_ff1_res")([x, ff1])
+
+    # 2. Pure TFLite-BUILTIN Multi-Head Self-Attention
+    att_in = layers.LayerNormalization(epsilon=1e-5, name=f"{prefix}_mhsa_ln")(x)
+    att = _mobile_mhsa_1d(att_in, steps=steps, d_model=d_model, num_heads=num_heads, reg=reg, prefix=prefix)
+    if dropout_rate > 0.0:
+        att = layers.SpatialDropout1D(min(0.35, dropout_rate * 0.7), name=f"{prefix}_mhsa_drop")(att)
+    x = layers.Add(name=f"{prefix}_mhsa_res")([x, att])
+
+    # 3. Conformer Depthwise-Separable Convolution Module (captures crisp hand trajectories)
+    c = layers.LayerNormalization(epsilon=1e-5, name=f"{prefix}_conv_ln1")(x)
+    c = layers.Dense(d_model, activation="swish", kernel_regularizer=reg, name=f"{prefix}_conv_pw1")(c)
+    c = layers.DepthwiseConv1D(
+        kernel_size=conv_kernel,
+        padding="same",
+        depth_multiplier=1,
+        depthwise_regularizer=reg,
+        name=f"{prefix}_conv_dw",
+    )(c)
+    c = layers.LayerNormalization(epsilon=1e-5, name=f"{prefix}_conv_ln2")(c)
+    c = layers.Activation("swish", name=f"{prefix}_conv_act")(c)
+    c = _squeeze_excite_1d(c, channels=d_model, prefix=f"{prefix}_conv_se", reg=reg)
+    if dropout_rate > 0.0:
+        c = layers.SpatialDropout1D(min(0.35, dropout_rate * 0.7), name=f"{prefix}_conv_drop")(c)
+    c = layers.Dense(d_model, kernel_regularizer=reg, name=f"{prefix}_conv_pw2")(c)
+    x = layers.Add(name=f"{prefix}_conv_res")([x, c])
+
+    # 4. Second FFN + Final LayerNorm
+    ff2 = layers.LayerNormalization(epsilon=1e-5, name=f"{prefix}_ff2_ln")(x)
+    ff2 = layers.Dense(d_model * 2, activation="swish", kernel_regularizer=reg, name=f"{prefix}_ff2_up")(ff2)
+    if dropout_rate > 0.0:
+        ff2 = layers.Dropout(dropout_rate, name=f"{prefix}_ff2_drop")(ff2)
+    ff2 = layers.Dense(d_model, kernel_regularizer=reg, name=f"{prefix}_ff2_down")(ff2)
+    x = layers.Add(name=f"{prefix}_ff2_res")([x, ff2])
+    return layers.LayerNormalization(epsilon=1e-5, name=f"{prefix}_out_ln")(x)
+
+
+def _multiscale_tcn_block(
+    x: Any,
+    d_model: int,
+    dilation: int,
+    dropout_rate: float,
+    reg: Any,
+    prefix: str,
+) -> Any:
+    """Parallel multi-scale temporal convolution (k=3, 5, 7) with SE gating for fast & slow signs."""
+    from tensorflow.keras import layers
+
+    branch_c = d_model // 3
+    rem_c = d_model - branch_c * 2
+    b3 = layers.Conv1D(
+        branch_c, kernel_size=3, padding="same", dilation_rate=dilation, activation="gelu",
+        kernel_regularizer=reg, name=f"{prefix}_k3"
+    )(x)
+    b5 = layers.Conv1D(
+        branch_c, kernel_size=5, padding="same", dilation_rate=dilation, activation="gelu",
+        kernel_regularizer=reg, name=f"{prefix}_k5"
+    )(x)
+    b7 = layers.Conv1D(
+        rem_c, kernel_size=7, padding="same", dilation_rate=1, activation="gelu",
+        kernel_regularizer=reg, name=f"{prefix}_k7"
+    )(x)
+    h = layers.Concatenate(name=f"{prefix}_cat")([b3, b5, b7])
+    h = layers.LayerNormalization(epsilon=1e-5, name=f"{prefix}_ln")(h)
+    h = _squeeze_excite_1d(h, channels=d_model, prefix=f"{prefix}_se", reg=reg)
+    if dropout_rate > 0.0:
+        h = layers.SpatialDropout1D(min(0.40, dropout_rate * 0.75), name=f"{prefix}_drop")(h)
+    h = layers.Conv1D(d_model, kernel_size=1, padding="same", kernel_regularizer=reg, name=f"{prefix}_pw")(h)
+    return layers.Add(name=f"{prefix}_res")([x, h])
+
+
 def build_vsl_temporal_model(
     num_classes: int = 21,
     steps: int = WINDOW_STEPS,
     features: int = FEATURE_DIM,
     dropout_rate: float = 0.28,
     l2_weight: float = 1e-4,
-    backbone: str = "tcn_bigru",
+    backbone: str = "conformer",
     batch_size: int | None = None,
 ) -> Any:
-    """Build compact TFLite-BUILTIN temporal classifier (`tcn_bigru`, `tcn_only`, `bigru_only`)."""
+    """Build compact TFLite-BUILTIN temporal classifier across 6 modern & baseline architectures."""
     if backbone not in SUPPORTED_BACKBONES:
         raise ValueError(f"Unsupported backbone '{backbone}', choose from {SUPPORTED_BACKBONES}")
 
@@ -157,18 +446,67 @@ def build_vsl_temporal_model(
 
     reg = regularizers.l2(l2_weight) if l2_weight > 0.0 else None
     inp = layers.Input(shape=(steps, features), batch_size=batch_size, name="frames_in")
+    d_model = 128
 
-    # Frame-wise projection & channel-wise SpatialDropout1D to resist noisy dim-light joints
-    x = layers.Dense(128, activation="gelu", kernel_regularizer=reg, name="spatial_proj")(inp)
-    x = layers.LayerNormalization(epsilon=1e-5, name="spatial_ln")(x)
-    if dropout_rate > 0.0:
-        x = layers.SpatialDropout1D(min(0.45, dropout_rate * 0.7), name="spatial_drop")(x)
+    if backbone in ("conformer", "mstcn_transformer", "part_fusion_net", "tcn_bigru"):
+        x = _build_multi_stream_stem(
+            inp,
+            d_model=d_model,
+            dropout_rate=dropout_rate,
+            reg=reg,
+            use_se=(backbone == "part_fusion_net"),
+        )
+    else:
+        # Classic flat stem preserved for baseline comparison (`bigru_only`, `tcn_only`)
+        x = layers.Dense(d_model, activation="gelu", kernel_regularizer=reg, name="spatial_proj")(inp)
+        x = layers.LayerNormalization(epsilon=1e-5, name="spatial_ln")(x)
+        if dropout_rate > 0.0:
+            x = layers.SpatialDropout1D(min(0.45, dropout_rate * 0.7), name="spatial_drop")(x)
 
-    if backbone in ("tcn_bigru", "tcn_only"):
+    if backbone == "conformer":
+        # Lightweight temporal conv stem provides conditional positional cues for self-attention
+        c_stem = layers.DepthwiseConv1D(
+            kernel_size=5, padding="same", depthwise_regularizer=reg, name="conf_pos_dw"
+        )(x)
+        x = layers.Add(name="conf_pos_res")([x, c_stem])
+        x = _conformer_block(x, steps=steps, d_model=d_model, num_heads=4, conv_kernel=7, dropout_rate=dropout_rate, reg=reg, prefix="conf1")
+        x = _conformer_block(x, steps=steps, d_model=d_model, num_heads=4, conv_kernel=5, dropout_rate=dropout_rate, reg=reg, prefix="conf2")
+
+    elif backbone == "mstcn_transformer":
+        x = _multiscale_tcn_block(x, d_model=d_model, dilation=1, dropout_rate=dropout_rate, reg=reg, prefix="mstcn1")
+        x = _multiscale_tcn_block(x, d_model=d_model, dilation=2, dropout_rate=dropout_rate, reg=reg, prefix="mstcn2")
+        for b_idx in (1, 2):
+            att_in = layers.LayerNormalization(epsilon=1e-5, name=f"tx{b_idx}_ln1")(x)
+            att = _mobile_mhsa_1d(
+                att_in,
+                steps=steps,
+                d_model=d_model,
+                num_heads=4,
+                reg=reg,
+                prefix=f"tx{b_idx}",
+            )
+            if dropout_rate > 0.0:
+                att = layers.SpatialDropout1D(min(0.35, dropout_rate * 0.7), name=f"tx{b_idx}_adrop")(att)
+            x = layers.Add(name=f"tx{b_idx}_res1")([x, att])
+            ff = layers.LayerNormalization(epsilon=1e-5, name=f"tx{b_idx}_ln2")(x)
+            ff = layers.Dense(d_model * 2, activation="gelu", kernel_regularizer=reg, name=f"tx{b_idx}_ff1")(ff)
+            if dropout_rate > 0.0:
+                ff = layers.Dropout(dropout_rate, name=f"tx{b_idx}_fdrop")(ff)
+            ff = layers.Dense(d_model, kernel_regularizer=reg, name=f"tx{b_idx}_ff2")(ff)
+            x = layers.Add(name=f"tx{b_idx}_res2")([x, ff])
+        x = layers.LayerNormalization(epsilon=1e-5, name="tx_out_ln")(x)
+
+    elif backbone == "part_fusion_net":
+        x = _multiscale_tcn_block(x, d_model=d_model, dilation=1, dropout_rate=dropout_rate, reg=reg, prefix="pf_ms1")
+        x = _multiscale_tcn_block(x, d_model=d_model, dilation=2, dropout_rate=dropout_rate, reg=reg, prefix="pf_ms2")
+        x = _multiscale_tcn_block(x, d_model=d_model, dilation=4, dropout_rate=dropout_rate, reg=reg, prefix="pf_ms3")
+        x = layers.LayerNormalization(epsilon=1e-5, name="pf_out_ln")(x)
+
+    elif backbone in ("tcn_bigru", "tcn_only"):
         for idx, dilation in enumerate((1, 2, 4), start=1):
             res = x
             h = layers.Conv1D(
-                128,
+                d_model,
                 kernel_size=3,
                 padding="same",
                 dilation_rate=dilation,
@@ -180,7 +518,7 @@ def build_vsl_temporal_model(
             if dropout_rate > 0.0:
                 h = layers.SpatialDropout1D(min(0.45, dropout_rate * 0.8), name=f"tcn_sdrop_{idx}")(h)
             h = layers.Conv1D(
-                128,
+                d_model,
                 kernel_size=3,
                 padding="same",
                 dilation_rate=1,
@@ -201,11 +539,16 @@ def build_vsl_temporal_model(
         )(x)
         x = layers.LayerNormalization(epsilon=1e-5, name="bigru_ln")(x)
 
-    avg_pool = layers.GlobalAveragePooling1D(name="gap")(x)
-    max_pool = layers.GlobalMaxPooling1D(name="gmp")(x)
-    pooled = layers.Concatenate(name="pool_concat")([avg_pool, max_pool])
+    if backbone in ("conformer", "mstcn_transformer", "part_fusion_net", "tcn_bigru"):
+        attn_pool = _attention_pool_1d(x, hidden_units=64, prefix="attn_pool", reg=reg)
+        max_pool = layers.GlobalMaxPooling1D(name="gmp")(x)
+        pooled = layers.Concatenate(name="pool_concat")([attn_pool, max_pool])
+    else:
+        avg_pool = layers.GlobalAveragePooling1D(name="gap")(x)
+        max_pool = layers.GlobalMaxPooling1D(name="gmp")(x)
+        pooled = layers.Concatenate(name="pool_concat")([avg_pool, max_pool])
 
-    head = layers.Dense(96, activation="gelu", kernel_regularizer=reg, name="head_dense")(pooled)
+    head = layers.Dense(128, activation="gelu", kernel_regularizer=reg, name="head_dense")(pooled)
     if dropout_rate > 0.0:
         head = layers.Dropout(dropout_rate, name="head_drop")(head)
     logits = layers.Dense(num_classes, name="logits")(head)
@@ -219,6 +562,12 @@ def _infer_backbone_from_model(model: Any) -> str:
         if name.endswith(bb):
             return bb
     layer_names = {l.name for l in getattr(model, "layers", [])}
+    if "conf1_mhsa" in layer_names:
+        return "conformer"
+    if "tx1_mhsa" in layer_names:
+        return "mstcn_transformer"
+    if "pf_ms1_k3" in layer_names:
+        return "part_fusion_net"
     has_tcn = "tcn_conv_1a" in layer_names
     has_bigru = "temporal_bigru" in layer_names
     if has_tcn and has_bigru:
@@ -283,8 +632,9 @@ def export_model_to_tflite(
     features: int = FEATURE_DIM,
     backbone: str | None = None,
     quantize: bool = False,
+    strict_builtins: bool = True,
 ) -> Path:
-    """Export calibrated stateless model to `model.tflite` using TFLite BUILTINS when possible."""
+    """Export calibrated stateless model to `model.tflite` using Android-safe TFLite BUILTINS."""
     import tensorflow as tf
 
     out_path = Path(out_tflite_path)
@@ -326,6 +676,10 @@ def export_model_to_tflite(
     try:
         tflite_bytes = _convert_with_ops([tf.lite.OpsSet.TFLITE_BUILTINS])
     except Exception as exc:
+        if strict_builtins:
+            raise RuntimeError(
+                f"TFLITE_BUILTINS export failed for backbone='{backbone}' (SELECT_TF_OPS is blocked to protect Android LiteRT): {exc}"
+            ) from exc
         print(
             f"[WARN] TFLITE_BUILTINS convert failed ({exc}); falling back to SELECT_TF_OPS (may require Flex delegate on Android)."
         )

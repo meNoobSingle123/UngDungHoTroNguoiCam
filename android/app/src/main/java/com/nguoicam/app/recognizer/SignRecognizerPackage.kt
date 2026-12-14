@@ -164,15 +164,15 @@ class SignRecognizerModule(
   }
 
   override fun onHostResume() {
-    // Lifecycle managed via SignCameraPreviewHost
+    SignRecognizerRuntime.onHostResume()
   }
 
   override fun onHostPause() {
-    // Lifecycle managed via SignCameraPreviewHost
+    SignRecognizerRuntime.onHostPause()
   }
 
   override fun onHostDestroy() {
-    SignRecognizerRuntime.stop()
+    SignRecognizerRuntime.releaseOnDestroy()
     SignRecognizerRuntime.setListener(null)
   }
 }

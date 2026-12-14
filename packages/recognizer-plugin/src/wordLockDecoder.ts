@@ -22,7 +22,7 @@ export const DEFAULT_WORD_LOCK_CONFIG: WordLockConfig = {
   minHoldMs: 500,
   cooldownMs: 700,
   unclearAttemptMinProb: 0.25,
-  holdGraceMs: 240,
+  holdGraceMs: 360,
 };
 
 export function argmax(values: readonly number[]): number {
@@ -88,6 +88,10 @@ export class WordLockDecoder {
       holdGraceMs: config.holdGraceMs ?? DEFAULT_WORD_LOCK_CONFIG.holdGraceMs!,
     };
     this.enabledSet = new Set<WordId>(config.enabledWords ?? WORD_IDS);
+  }
+
+  public hasActiveHold(): boolean {
+    return this.holdWord !== null;
   }
 
   public reset(): void {
@@ -172,10 +176,10 @@ export class WordLockDecoder {
       p1 >= this.config.threshold && p1 - p2 >= this.config.margin;
     const passesEntry = isEnabled && passesConfidenceShape;
 
-    // Lower hysteresis thresholds keep an active hold steady across minor lighting/angle dips.
+    // Lower hysteresis thresholds keep an active hold steady across dynamic motion arcs & angle dips.
     const maintainThreshold = Math.min(
       this.config.threshold,
-      Math.max(0.55, this.config.threshold - 0.22)
+      Math.max(0.52, this.config.threshold - 0.28)
     );
     const maintainMargin = Math.min(
       this.config.margin,

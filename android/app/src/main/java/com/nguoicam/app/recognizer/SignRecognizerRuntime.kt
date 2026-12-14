@@ -41,6 +41,7 @@ import java.util.ArrayDeque
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 data class SkeletonSnapshot(
   val facing: String,
@@ -79,10 +80,13 @@ object SignRecognizerRuntime {
   private const val STEPS = FeatureExtractor262.WINDOW_STEPS
   private const val FEATURE_DIM = FeatureExtractor262.FEATURE_DIM
   private const val MIN_VALID_WINDOW_FRAMES = 4
-  private const val SKELETON_EMIT_INTERVAL_MS = 45L
-  private const val HAND_GAP_CLEAR_MS = 280L
+  private const val LONG_WINDOW_MS = 2050L
+  private const val LOGIT_EMA_ALPHA = 0.65f
+  private const val SKELETON_EMIT_INTERVAL_MS = 75L
+  private const val HAND_GAP_CLEAR_MS = 650L
 
-  private val OVERLAY_POSE_INDICES = intArrayOf(0, 11, 12, 13, 14, 15, 16)
+  // 13 Pose points: 7 face points (nose, eyes L/R, ears L/R, mouth L/R) + 6 upper-body joints (shoulders, elbows, wrists)
+  private val OVERLAY_POSE_INDICES = intArrayOf(0, 2, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16)
 
   private val mainHandler = Handler(Looper.getMainLooper())
   private val inferenceExecutor: ExecutorService = Executors.newSingleThreadExecutor { r ->
@@ -105,6 +109,7 @@ object SignRecognizerRuntime {
   @Volatile private var numClasses: Int = 21
   @Volatile private var modelsLoaded: Boolean = false
   @Volatile private var sensorTargetRotation: Int = Surface.ROTATION_0
+  @Volatile private var hostPaused: Boolean = false
 
   private var boundView: PreviewView? = null
   private var boundFacing: String? = null
@@ -112,6 +117,7 @@ object SignRecognizerRuntime {
   private var orientationListener: OrientationEventListener? = null
 
   private val isClosingOrStopped = AtomicBoolean(true)
+  private val sessionToken = AtomicLong(0L)
 
   private var handLandmarker: HandLandmarker? = null
   private var poseLandmarker: PoseLandmarker? = null
@@ -121,6 +127,7 @@ object SignRecognizerRuntime {
 
   private val tracker = PrimarySignerTracker()
   private val frameWindow = ArrayDeque<TimedStaticFrame>()
+  private var smoothedLogits: FloatArray? = null
   private var cameraProvider: ProcessCameraProvider? = null
   private var emaFps: Double = 0.0
   private var lastFrameAtMs: Long = 0L
@@ -210,7 +217,9 @@ object SignRecognizerRuntime {
       return
     }
 
+    val myToken = sessionToken.incrementAndGet()
     resetWindow()
+    hostPaused = false
     isClosingOrStopped.set(false)
     desiredRunning = true
 
@@ -222,15 +231,21 @@ object SignRecognizerRuntime {
       try {
         ensureModelsLoadedLocked(context.applicationContext)
         mainHandler.post {
-          if (desiredRunning && previewActive && previewView != null && lifecycleOwner != null) {
+          if (sessionToken.get() != myToken || !desiredRunning) {
+            onStarted()
+            return@post
+          }
+          if (!hostPaused && previewActive && previewView != null && lifecycleOwner != null) {
             bindCameraOnMain()
           }
           onStarted()
         }
       } catch (t: Throwable) {
         Log.e(TAG, "Failed to initialize native recognizer models", t)
-        desiredRunning = false
-        isClosingOrStopped.set(true)
+        if (sessionToken.get() == myToken) {
+          desiredRunning = false
+          isClosingOrStopped.set(true)
+        }
         mainHandler.post {
           onFailure("Không nạp được mô hình nhận diện offline: ${t.message ?: t.javaClass.simpleName}")
         }
@@ -239,14 +254,57 @@ object SignRecognizerRuntime {
   }
 
   fun stop(onStopped: (() -> Unit)? = null) {
+    val stopToken = sessionToken.incrementAndGet()
     desiredRunning = false
     isClosingOrStopped.set(true)
     resetWindow()
-    if (previewActive && previewView != null && lifecycleOwner != null) {
+    if (previewActive && previewView != null && lifecycleOwner != null && !hostPaused) {
       onStopped?.invoke()
     } else {
-      unbindCameraOnMain {
+      unbindCameraOnMain(expectedToken = stopToken) {
         onStopped?.invoke()
+      }
+    }
+  }
+
+  fun onHostPause() {
+    hostPaused = true
+    isClosingOrStopped.set(true)
+    resetWindow()
+    unbindCameraOnMain()
+  }
+
+  fun onHostResume() {
+    hostPaused = false
+    if (desiredRunning) {
+      isClosingOrStopped.set(false)
+    }
+    if (previewActive && previewView != null && lifecycleOwner != null) {
+      bindCameraOnMain()
+    }
+  }
+
+  fun releaseOnDestroy() {
+    sessionToken.incrementAndGet()
+    hostPaused = true
+    desiredRunning = false
+    isClosingOrStopped.set(true)
+    previewActive = false
+    previewView = null
+    lifecycleOwner = null
+    resetWindow()
+    unbindCameraOnMain()
+    inferenceExecutor.execute {
+      synchronized(initLock) {
+        try { tflite?.close() } catch (_: Throwable) {}
+        try { handLandmarker?.close() } catch (_: Throwable) {}
+        try { poseLandmarker?.close() } catch (_: Throwable) {}
+        tflite = null
+        handLandmarker = null
+        poseLandmarker = null
+        inputBuffer = null
+        outputBuffer = null
+        modelsLoaded = false
       }
     }
   }
@@ -271,6 +329,7 @@ object SignRecognizerRuntime {
     synchronized(bufferLock) {
       tracker.reset()
       frameWindow.clear()
+      smoothedLogits = null
       emaFps = 0.0
       lastFrameAtMs = 0L
       lastSkeletonEmitMs = 0L
@@ -279,9 +338,10 @@ object SignRecognizerRuntime {
   }
 
   private fun loadAssetMappedBuffer(assets: AssetManager, path: String): MappedByteBuffer {
-    val afd = assets.openFd(path)
-    FileInputStream(afd.fileDescriptor).use { fis ->
-      return fis.channel.map(FileChannel.MapMode.READ_ONLY, afd.startOffset, afd.declaredLength)
+    assets.openFd(path).use { afd ->
+      FileInputStream(afd.fileDescriptor).use { fis ->
+        return fis.channel.map(FileChannel.MapMode.READ_ONLY, afd.startOffset, afd.declaredLength)
+      }
     }
   }
 
@@ -305,7 +365,8 @@ object SignRecognizerRuntime {
           )
           .setRunningMode(RunningMode.IMAGE)
           .setNumPoses(2)
-          .setMinPoseDetectionConfidence(0.4f)
+          .setMinPoseDetectionConfidence(0.35f)
+          .setMinPosePresenceConfidence(0.35f)
           .build()
         poseLandmarker = PoseLandmarker.createFromOptions(context, poseOpts)
       }
@@ -320,7 +381,8 @@ object SignRecognizerRuntime {
           )
           .setRunningMode(RunningMode.IMAGE)
           .setNumHands(2)
-          .setMinHandDetectionConfidence(0.4f)
+          .setMinHandDetectionConfidence(0.30f)
+          .setMinHandPresenceConfidence(0.30f)
           .build()
         handLandmarker = HandLandmarker.createFromOptions(context, handOpts)
       }
@@ -348,7 +410,7 @@ object SignRecognizerRuntime {
       val ctx = appContext
       val view = previewView
       val owner = lifecycleOwner
-      if (ctx == null || view == null || owner == null || !previewActive) {
+      if (hostPaused || ctx == null || view == null || owner == null || !previewActive) {
         after?.invoke()
         return@post
       }
@@ -373,7 +435,7 @@ object SignRecognizerRuntime {
       future.addListener({
         val currentView = previewView
         val currentOwner = lifecycleOwner
-        if (currentView == null || currentOwner == null || !previewActive) {
+        if (hostPaused || currentView == null || currentOwner == null || !previewActive) {
           after?.invoke()
           return@addListener
         }
@@ -410,7 +472,7 @@ object SignRecognizerRuntime {
           val analysisResolutionSelector = ResolutionSelector.Builder()
             .setResolutionStrategy(
               ResolutionStrategy(
-                Size(384, 512),
+                Size(480, 640),
                 ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER
               )
             )
@@ -451,8 +513,12 @@ object SignRecognizerRuntime {
     }
   }
 
-  private fun unbindCameraOnMain(after: (() -> Unit)? = null) {
+  private fun unbindCameraOnMain(expectedToken: Long? = null, after: (() -> Unit)? = null) {
     mainHandler.post {
+      if (expectedToken != null && sessionToken.get() != expectedToken) {
+        after?.invoke()
+        return@post
+      }
       orientationListener?.disable()
       analysisUseCase = null
       try {
@@ -500,27 +566,74 @@ object SignRecognizerRuntime {
     return if (count > 0) sum / count else 128.0
   }
 
-  private fun buildOverlayPoseSlice(pose4: FloatArray?): FloatArray? {
+  private fun buildOverlayPoseSlice(pose4: FloatArray?, imgW: Int, imgH: Int): FloatArray? {
     if (pose4 == null || pose4.size != 33 * 4) return null
     val out = FloatArray(OVERLAY_POSE_INDICES.size * 3)
     for (i in OVERLAY_POSE_INDICES.indices) {
       val off = OVERLAY_POSE_INDICES[i] * 4
       val dOff = i * 3
-      out[dOff] = pose4[off]
-      out[dOff + 1] = pose4[off + 1]
+      out[dOff] = IsotropicSquareCoords.xFromSquare(pose4[off], imgW, imgH)
+      out[dOff + 1] = IsotropicSquareCoords.yFromSquare(pose4[off + 1], imgW, imgH)
       out[dOff + 2] = pose4[off + 3]
     }
     return out
   }
 
-  private fun buildHand2D(hand3: FloatArray?): FloatArray? {
+  private fun buildHand2D(hand3: FloatArray?, imgW: Int, imgH: Int): FloatArray? {
     if (hand3 == null || hand3.size != 21 * 3) return null
     val out = FloatArray(21 * 2)
     for (i in 0 until 21) {
-      out[i * 2] = hand3[i * 3]
-      out[i * 2 + 1] = hand3[i * 3 + 1]
+      out[i * 2] = IsotropicSquareCoords.xFromSquare(hand3[i * 3], imgW, imgH)
+      out[i * 2 + 1] = IsotropicSquareCoords.yFromSquare(hand3[i * 3 + 1], imgW, imgH)
     }
     return out
+  }
+
+  private fun maxNonNoneProb(logits: FloatArray): Double {
+    if (logits.size <= 1) return 0.0
+    var maxL = logits[0].toDouble()
+    for (i in 1 until logits.size) {
+      val v = logits[i].toDouble()
+      if (v > maxL) maxL = v
+    }
+    var sum = 0.0
+    var bestWordExp = 0.0
+    for (i in logits.indices) {
+      val e = kotlin.math.exp((logits[i].toDouble() - maxL).coerceIn(-60.0, 0.0))
+      sum += e
+      if (i > 0 && e > bestWordExp) {
+        bestWordExp = e
+      }
+    }
+    return if (sum > 0.0) bestWordExp / sum else 0.0
+  }
+
+  private fun extractTrimmedFramesSince(cutoffMs: Long): List<FloatArray> {
+    val sliced = ArrayList<FloatArray>(frameWindow.size)
+    var seenHand = false
+    for (item in frameWindow) {
+      if (item.tMs < cutoffMs) continue
+      val hasHand = item.features[258] > 0.5f || item.features[259] > 0.5f
+      if (!seenHand) {
+        if (!hasHand) continue
+        seenHand = true
+      }
+      sliced.add(item.features)
+    }
+    return sliced
+  }
+
+  private fun runInterpreterOnFrames(
+    frames: List<FloatArray>,
+    interp: Interpreter,
+    inBuf: ByteBuffer,
+    outArr: Array<FloatArray>,
+  ): FloatArray {
+    val seqFlat = FeatureExtractor262.buildResampledSequence(frames, STEPS)
+    inBuf.rewind()
+    inBuf.asFloatBuffer().put(seqFlat)
+    interp.run(inBuf, outArr)
+    return outArr[0].copyOf()
   }
 
   private fun processCameraFrame(imageProxy: ImageProxy) {
@@ -576,7 +689,7 @@ object SignRecognizerRuntime {
           arr[off + 2] = lm.z()
           arr[off + 3] = lm.visibility().orElse(1.0f)
         }
-        poses.add(arr)
+        poses.add(IsotropicSquareCoords.poseToSquare(arr, imgW, imgH))
       }
 
       val rawHands = handResult.landmarks()
@@ -597,7 +710,13 @@ object SignRecognizerRuntime {
         val cat = catList.firstOrNull()
         val hName = cat?.categoryName()?.lowercase() ?: ""
         val hScore = cat?.score() ?: 0.9f
-        hands.add(DetectedHand(landmarks = pts, handedness = hName, score = hScore))
+        hands.add(
+          DetectedHand(
+            landmarks = IsotropicSquareCoords.handToSquare(pts, imgW, imgH),
+            handedness = hName,
+            score = hScore,
+          )
+        )
       }
 
       val logitsCopy: FloatArray
@@ -609,31 +728,55 @@ object SignRecognizerRuntime {
         if (handPresent) {
           lastHandPresentAtMs = tNowMs
         } else if (lastHandPresentAtMs > 0L && tNowMs - lastHandPresentAtMs >= HAND_GAP_CLEAR_MS) {
-          // Clear previous gesture buffer after hands leave frame so re-raising hand starts cleanly.
+          // Clear previous gesture buffer & EMA after hands leave frame so next sign starts cleanly.
           frameWindow.clear()
+          smoothedLogits = null
           lastHandPresentAtMs = 0L
         }
 
         val staticVec = FeatureExtractor262.extractStaticFrame262(selSnapshot)
         frameWindow.addLast(TimedStaticFrame(tNowMs, staticVec))
 
-        val cutoff = tNowMs - windowMs
-        while (frameWindow.size > MIN_VALID_WINDOW_FRAMES && frameWindow.first().tMs < cutoff) {
+        val maxWinMs = maxOf(windowMs, LONG_WINDOW_MS)
+        val maxCutoff = tNowMs - maxWinMs
+        while (frameWindow.size > MIN_VALID_WINDOW_FRAMES && frameWindow.first().tMs < maxCutoff) {
           frameWindow.removeFirst()
         }
 
-        if (frameWindow.size < MIN_VALID_WINDOW_FRAMES) {
-          logitsCopy = FloatArray(numClasses).apply {
+        val shortFrames = extractTrimmedFramesSince(tNowMs - windowMs)
+        val longFrames = extractTrimmedFramesSince(maxCutoff)
+
+        val rawLogits = if (shortFrames.size < MIN_VALID_WINDOW_FRAMES && longFrames.size < MIN_VALID_WINDOW_FRAMES) {
+          FloatArray(numClasses).apply {
             this[0] = 8.0f
             for (c in 1 until numClasses) this[c] = -4.0f
           }
         } else {
-          val staticFrames = frameWindow.map { it.features }
-          val seqFlat = FeatureExtractor262.buildResampledSequence(staticFrames, STEPS)
-          inBuf.rewind()
-          inBuf.asFloatBuffer().put(seqFlat)
-          interp.run(inBuf, outArr)
-          logitsCopy = outArr[0].copyOf()
+          val shortBase = if (shortFrames.size >= MIN_VALID_WINDOW_FRAMES) shortFrames else longFrames
+          val shortLogits = runInterpreterOnFrames(shortBase, interp, inBuf, outArr)
+          if (longFrames.size >= shortBase.size + 3 && longFrames.size >= MIN_VALID_WINDOW_FRAMES) {
+            val longLogits = runInterpreterOnFrames(longFrames, interp, inBuf, outArr)
+            val shortWordP = maxNonNoneProb(shortLogits)
+            val longWordP = maxNonNoneProb(longLogits)
+            if (longWordP > shortWordP + 0.05 && longWordP >= 0.45) {
+              longLogits
+            } else {
+              shortLogits
+            }
+          } else {
+            shortLogits
+          }
+        }
+
+        // Smooth logits with light EMA so single-frame MediaPipe jitter does not break a 500ms hold.
+        val prevSmooth = smoothedLogits
+        logitsCopy = if (prevSmooth != null && prevSmooth.size == rawLogits.size && handPresent) {
+          FloatArray(rawLogits.size) { i ->
+            val v = LOGIT_EMA_ALPHA * rawLogits[i] + (1.0f - LOGIT_EMA_ALPHA) * prevSmooth[i]
+            if (v.isFinite()) v else rawLogits[i]
+          }.also { smoothedLogits = it }
+        } else {
+          rawLogits.copyOf().also { smoothedLogits = it }
         }
       }
 
@@ -651,9 +794,9 @@ object SignRecognizerRuntime {
               imgHeight = imgH,
               meanLuma = meanLuma,
               rotationOffsetDeg = deltaDeg,
-              leftHand = buildHand2D(selSnapshot.leftHand),
-              rightHand = buildHand2D(selSnapshot.rightHand),
-              posePoints = buildOverlayPoseSlice(selSnapshot.poseLandmarks),
+              leftHand = buildHand2D(selSnapshot.leftHand, imgW, imgH),
+              rightHand = buildHand2D(selSnapshot.rightHand, imgW, imgH),
+              posePoints = buildOverlayPoseSlice(selSnapshot.poseLandmarks, imgW, imgH),
             )
           )
         }
