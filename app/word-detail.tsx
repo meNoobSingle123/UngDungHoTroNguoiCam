@@ -11,9 +11,9 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import type { RecognizerEngine, WordId } from '@sign/recognizer-contract';
+import { WORD_IDS, type RecognizerEngine, type WordId } from '@sign/recognizer-contract';
 import { SignCameraScreen } from '@sign/sign-ui/camera-screen';
-import wordsSpec from '../docs/spec/words.json';
+import recognizerLabels from '../recognizer-bundle/labels.json';
 import { useCardsStore } from '../src/core/db/cardsStorage.ts';
 import { VI_STRINGS } from '../src/core/i18n/vi.ts';
 import { useSystemStore } from '../src/core/store/systemStatus.ts';
@@ -32,28 +32,22 @@ import {
   isNativeRecognizerAvailable,
 } from '../src/features/camera/nativeSignRecognizer.ts';
 import {
-  WORD_DETAILS_MAP,
-  type WordDetailInfo,
+  DICTIONARY_GROUP_LABELS,
+  getDictionaryWordDetail,
+  type DictionaryCatalogEntry,
 } from '../src/features/dictionary/dictionaryDetails.ts';
+import {
+  SignVideoPlayer,
+  useHasDictionaryVideo,
+} from '../src/features/dictionary/SignVideoPlayer.tsx';
 
 declare const __DEV__: boolean | undefined;
 
-interface SpecWord {
-  id: WordId;
-  vi: string;
-  group: string;
-}
-
-const SPEC_WORDS = wordsSpec as SpecWord[];
-
-const GROUP_LABELS: Record<string, string> = {
-  chao_hoi: 'Chào hỏi',
-  co_ban: 'Cơ bản',
-  an_uong: 'Ăn uống',
-  mua_ban: 'Mua bán',
-  y_te: 'Y tế',
-  di_lai: 'Đi lại',
-};
+const BUNDLED_MODEL_WORD_SET = new Set<string>([
+  ...WORD_IDS,
+  ...(Array.isArray(recognizerLabels) ? recognizerLabels.slice(1) : []),
+]);
+const GROUP_LABELS = DICTIONARY_GROUP_LABELS;
 
 function renderDevPanel(engine: RecognizerEngine): React.ReactNode {
   if (typeof __DEV__ !== 'undefined' && __DEV__ === true) {
@@ -74,28 +68,29 @@ export default function WordDetailScreen(): React.ReactElement {
   const createCard = useCardsStore((s) => s.createCard);
 
   const params = useLocalSearchParams<{ wordId?: string }>();
-  const wordId = (params.wordId || 'xin_chao') as WordId;
+  const rawWordId = params.wordId || 'xin_chao';
+  const isCameraSupportedWord = BUNDLED_MODEL_WORD_SET.has(rawWordId);
+  const wordId = (isCameraSupportedWord ? rawWordId : 'xin_chao') as WordId;
+  const hasOfflineVideo = useHasDictionaryVideo(rawWordId);
 
-  const currentWord = useMemo(
-    () => SPEC_WORDS.find((w) => w.id === wordId) || { id: wordId, vi: 'Từ ký hiệu', group: 'co_ban' },
-    [wordId]
-  );
-
-  const currentDetail: WordDetailInfo = useMemo(() => {
+  const currentDetail: DictionaryCatalogEntry = useMemo(() => {
     return (
-      WORD_DETAILS_MAP[wordId] ?? {
-        id: wordId,
-        vi: currentWord.vi,
-        group: currentWord.group,
+      getDictionaryWordDetail(rawWordId) ?? {
+        id: rawWordId,
+        vi: 'Từ ký hiệu',
+        group: 'co_ban',
         handshape: 'Đang cập nhật mô tả bàn tay...',
         location: 'Vị trí tự nhiên trước cơ thể.',
         movement: 'Chuyển động ký hiệu tự nhiên.',
         facial: 'Biểu cảm phù hợp với ý nghĩa.',
-        exampleSentence: `${currentWord.vi}.`,
+        exampleSentence: 'Xin chào.',
         notes: 'Nguyên mẫu tham chiếu, đang đối chiếu nguồn.',
+        isCoreContractWord: isCameraSupportedWord,
       }
     );
-  }, [wordId, currentWord]);
+  }, [rawWordId, isCameraSupportedWord]);
+
+  const currentWord = currentDetail;
 
   const [isSlowMotion, setIsSlowMotion] = useState(false);
   const [isSimulatingAnim, setIsSimulatingAnim] = useState(true);
@@ -371,52 +366,81 @@ export default function WordDetailScreen(): React.ReactElement {
               ]}
             >
               <AppText variant="caption" weight="600" color={theme.colors.textMuted} numberOfLines={1}>
-                Nhịp gợi ý
+                {hasOfflineVideo ? (isSlowMotion ? 'Video chậm 0.5x' : 'Video mẫu') : 'Nhịp gợi ý'}
               </AppText>
             </View>
           </View>
 
-          {/* Khung mô phỏng cử chỉ động */}
+          {/* Video mẫu ký hiệu thực tế (offline) hoặc khung nhịp gợi ý nếu chưa có clip */}
           <View style={styles.gestureDisplayArea}>
-            <View
-              style={[
-                styles.gestureGraphicBox,
-                {
-                  backgroundColor: highContrast ? theme.colors.bg : '#F8FAFC',
-                  borderColor: highContrast ? theme.colors.border : '#E2E8F0',
-                },
-              ]}
-            >
-              <Animated.View
+            {hasOfflineVideo ? (
+              <View
+                testID="word-detail-video-box"
                 style={[
-                  styles.handIconRing,
+                  styles.videoFrameBox,
                   {
-                    transform: [{ scale: pulseAnim }],
-                    borderColor: isSimulatingAnim ? theme.colors.primary : theme.colors.border,
-                    backgroundColor: highContrast ? theme.colors.surface : '#FFFFFF',
+                    backgroundColor: '#0F172A',
+                    borderColor: highContrast ? theme.colors.primary : '#CBD5E1',
                   },
                 ]}
               >
-                <Ionicons
-                  name="hand-left"
-                  size={52}
-                  color={isSimulatingAnim ? theme.colors.primary : theme.colors.textMuted}
+                <SignVideoPlayer
+                  wordId={rawWordId}
+                  paused={!isSimulatingAnim}
+                  slowMotion={isSlowMotion}
+                  style={styles.videoSurface}
                 />
-              </Animated.View>
-
-              <View style={styles.gestureMetaBox}>
-                <AppText variant="body" weight="700" color={theme.colors.text} style={{ textAlign: 'center' }}>
-                  Ký hiệu: {currentWord.vi}
-                </AppText>
-                <AppText
-                  variant="caption"
-                  color={theme.colors.textMuted}
-                  style={{ marginTop: 4, lineHeight: 18, textAlign: 'center' }}
-                >
-                  {currentDetail.handshape}
-                </AppText>
+                <View style={styles.videoOverlayCaption}>
+                  <AppText variant="caption" weight="600" color="#FFFFFF">
+                    {isSimulatingAnim
+                      ? isSlowMotion
+                        ? 'Đang phát chậm 0.5x (tự lặp)'
+                        : 'Đang phát lặp tự động'
+                      : 'Đang tạm dừng'}
+                  </AppText>
+                </View>
               </View>
-            </View>
+            ) : (
+              <View
+                style={[
+                  styles.gestureGraphicBox,
+                  {
+                    backgroundColor: highContrast ? theme.colors.bg : '#F8FAFC',
+                    borderColor: highContrast ? theme.colors.border : '#E2E8F0',
+                  },
+                ]}
+              >
+                <Animated.View
+                  style={[
+                    styles.handIconRing,
+                    {
+                      transform: [{ scale: pulseAnim }],
+                      borderColor: isSimulatingAnim ? theme.colors.primary : theme.colors.border,
+                      backgroundColor: highContrast ? theme.colors.surface : '#FFFFFF',
+                    },
+                  ]}
+                >
+                  <Ionicons
+                    name="hand-left"
+                    size={52}
+                    color={isSimulatingAnim ? theme.colors.primary : theme.colors.textMuted}
+                  />
+                </Animated.View>
+
+                <View style={styles.gestureMetaBox}>
+                  <AppText variant="body" weight="700" color={theme.colors.text} style={{ textAlign: 'center' }}>
+                    Ký hiệu: {currentWord.vi}
+                  </AppText>
+                  <AppText
+                    variant="caption"
+                    color={theme.colors.textMuted}
+                    style={{ marginTop: 4, lineHeight: 18, textAlign: 'center' }}
+                  >
+                    {currentDetail.handshape}
+                  </AppText>
+                </View>
+              </View>
+            )}
           </View>
 
           {/* Điều khiển tốc độ và phát lại */}
@@ -475,8 +499,20 @@ export default function WordDetailScreen(): React.ReactElement {
 
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={VI_STRINGS.dictionary.replayButton}
-              onPress={handleReplayGesture}
+              accessibilityLabel={
+                hasOfflineVideo
+                  ? isSimulatingAnim
+                    ? 'Tạm dừng video'
+                    : 'Phát tiếp video'
+                  : VI_STRINGS.dictionary.replayButton
+              }
+              onPress={() => {
+                if (hasOfflineVideo) {
+                  setIsSimulatingAnim((prev) => !prev);
+                } else {
+                  handleReplayGesture();
+                }
+              }}
               hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               style={({ pressed }) => [
                 styles.replayBtn,
@@ -488,9 +524,17 @@ export default function WordDetailScreen(): React.ReactElement {
                 },
               ]}
             >
-              <Ionicons name="refresh" size={16} color={theme.colors.text} />
+              <Ionicons
+                name={hasOfflineVideo ? (isSimulatingAnim ? 'pause' : 'play') : 'refresh'}
+                size={16}
+                color={theme.colors.text}
+              />
               <AppText variant="caption" weight="600" color={theme.colors.text}>
-                {VI_STRINGS.dictionary.replayButton}
+                {hasOfflineVideo
+                  ? isSimulatingAnim
+                    ? 'Tạm dừng'
+                    : 'Phát tiếp'
+                  : VI_STRINGS.dictionary.replayButton}
               </AppText>
             </Pressable>
           </View>
@@ -735,33 +779,51 @@ export default function WordDetailScreen(): React.ReactElement {
         </View>
 
         {/* Nút hành động chính: Bật Camera tập ký hiệu */}
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={
-            practicing
-              ? VI_STRINGS.dictionary.stopPracticeButton
-              : VI_STRINGS.dictionary.practiceButton
-          }
-          onPress={() => setPracticing(!practicing)}
-          style={({ pressed }) => [
-            styles.practiceMainBtn,
-            {
-              backgroundColor: practicing ? theme.colors.danger : theme.colors.primary,
-              opacity: pressed ? 0.85 : 1,
-            },
-          ]}
-        >
-          <Ionicons
-            name={practicing ? 'stop-circle-outline' : 'videocam-outline'}
-            size={20}
-            color={theme.colors.onPrimary}
-          />
-          <AppText variant="subhead" weight="700" color={theme.colors.onPrimary}>
-            {practicing
-              ? VI_STRINGS.dictionary.stopPracticeButton
-              : VI_STRINGS.dictionary.practiceButton}
-          </AppText>
-        </Pressable>
+        {isCameraSupportedWord ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={
+              practicing
+                ? VI_STRINGS.dictionary.stopPracticeButton
+                : VI_STRINGS.dictionary.practiceButton
+            }
+            onPress={() => setPracticing(!practicing)}
+            style={({ pressed }) => [
+              styles.practiceMainBtn,
+              {
+                backgroundColor: practicing ? theme.colors.danger : theme.colors.primary,
+                opacity: pressed ? 0.85 : 1,
+              },
+            ]}
+          >
+            <Ionicons
+              name={practicing ? 'stop-circle-outline' : 'videocam-outline'}
+              size={20}
+              color={theme.colors.onPrimary}
+            />
+            <AppText variant="subhead" weight="700" color={theme.colors.onPrimary}>
+              {practicing
+                ? VI_STRINGS.dictionary.stopPracticeButton
+                : VI_STRINGS.dictionary.practiceButton}
+            </AppText>
+          </Pressable>
+        ) : (
+          <View
+            testID="word-detail-upcoming-camera-box"
+            style={[
+              styles.upcomingCameraBox,
+              {
+                backgroundColor: highContrast ? theme.colors.surface : '#EFF6FF',
+                borderColor: highContrast ? theme.colors.border : '#BFDBFE',
+              },
+            ]}
+          >
+            <Ionicons name="sparkles-outline" size={18} color={theme.colors.primary} />
+            <AppText variant="caption" weight="600" color={theme.colors.primary} style={{ flex: 1 }}>
+              Tập thử bằng Camera cho từ này sẽ tự mở khóa ngay khi nạp mô hình AI 55 từ Miền Nam sau khi train xong.
+            </AppText>
+          </View>
+        )}
 
         {/* Khung camera khi bật chế độ tập thử */}
         {practicing ? (
@@ -1173,5 +1235,34 @@ const styles = StyleSheet.create({
     minHeight: 360,
     borderRadius: 18,
     overflow: 'hidden',
+  },
+  videoFrameBox: {
+    width: '100%',
+    height: 240,
+    borderRadius: 16,
+    borderWidth: 1,
+    overflow: 'hidden',
+    position: 'relative',
+  },
+  videoSurface: {
+    width: '100%',
+    height: '100%',
+  },
+  videoOverlayCaption: {
+    position: 'absolute',
+    left: 10,
+    bottom: 10,
+    backgroundColor: 'rgba(15, 23, 42, 0.72)',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 10,
+  },
+  upcomingCameraBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    padding: 14,
+    borderRadius: 16,
+    borderWidth: 1,
   },
 });

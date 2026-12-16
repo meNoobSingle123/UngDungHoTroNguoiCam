@@ -341,6 +341,133 @@ def _save_dashboard_png(
     plt.close(fig)
 
 
+DEFAULT_DEPLOYMENT_GATES: Dict[str, float] = {
+    "maxLatencyP50Ms": 5.0,
+    "maxLatencyP95Ms": 15.0,
+    "maxTfliteKB": 5120.0,
+    "minAcceptedPrecision": 0.95,
+    "maxNoneFalsePositiveRate": 0.10,
+    "maxEce": 0.08,
+}
+
+
+def evaluate_model_constraints(
+    metrics: Dict[str, Any],
+    gates: Dict[str, float] | None = None,
+) -> Dict[str, Any]:
+    """Check hard deployment gates (speed, size, precision, false positives, calibration)."""
+    g = {**DEFAULT_DEPLOYMENT_GATES, **(gates or {})}
+    op = metrics.get("operatingPoint", {})
+    lat = metrics.get("latencyMs", {})
+
+    p50 = float(lat.get("p50Ms", 999.0))
+    p95 = float(lat.get("p95Ms", 999.0))
+    kb = float(metrics.get("tfliteKB", 99999.0))
+    prec = float(op.get("acceptedWordPrecision", 0.0))
+    fpr = float(op.get("noneFalsePositiveRate", 1.0))
+    ece = float(op.get("expectedCalibrationError", 1.0))
+
+    checks = {
+        "latencyP50": p50 <= float(g["maxLatencyP50Ms"]),
+        "latencyP95": p95 <= float(g["maxLatencyP95Ms"]),
+        "modelSize": kb <= float(g["maxTfliteKB"]),
+        "acceptedPrecision": prec >= float(g["minAcceptedPrecision"]),
+        "noneFalsePositive": fpr <= float(g["maxNoneFalsePositiveRate"]),
+        "calibrationEce": ece <= float(g["maxEce"]),
+    }
+    failed = [name for name, ok in checks.items() if not ok]
+    return {
+        "allPassed": len(failed) == 0,
+        "passedCount": sum(1 for ok in checks.values() if ok),
+        "totalGates": len(checks),
+        "failedGates": failed,
+        "gateChecks": checks,
+        "thresholds": {k: float(v) for k, v in g.items()},
+    }
+
+
+def compute_multifactor_score(
+    metrics: Dict[str, Any],
+    gates: Dict[str, float] | None = None,
+) -> Dict[str, float]:
+    """Compute transparent 5-pillar multi-factor score in [0, 1] for model comparison.
+
+    Weights:
+    - 30% Accuracy & Per-word Balance (Test Acc 14%, Macro-F1 10%, Worst-Word Acc 6%)
+    - 25% App-Threshold Operating Quality (Prec@0.8 13%, Accept@0.8 12%)
+    - 20% Safety & Probability Calibration (1 - None FPR 13%, Calibration ECE 7%)
+    - 15% Mobile Speed & Footprint (Latency P95 8%, Latency P50 4%, TFLite Size 3%)
+    - 10% Real-World Stress Robustness (Tilt / Low-FPS / 1-Hand Stress Test Acc 10%)
+    """
+    g = {**DEFAULT_DEPLOYMENT_GATES, **(gates or {})}
+    op = metrics.get("operatingPoint", {})
+    lat = metrics.get("latencyMs", {})
+
+    test_acc = float(metrics.get("testAcc", 0.0))
+    macro_f1 = float(metrics.get("testMacroF1", 0.0))
+    worst_word = float(metrics.get("worstWordAcc", test_acc))
+    prec = float(op.get("acceptedWordPrecision", 0.0))
+    accept = float(op.get("wordAcceptRate", 0.0))
+    fpr = float(op.get("noneFalsePositiveRate", 1.0))
+    ece = float(op.get("expectedCalibrationError", 1.0))
+    stress_acc = float(metrics.get("stressTestAcc", test_acc))
+
+    p50 = float(lat.get("p50Ms", 99.0))
+    p95 = float(lat.get("p95Ms", 99.0))
+    kb = float(metrics.get("tfliteKB", 10240.0))
+
+    max_p50 = max(float(g["maxLatencyP50Ms"]), 0.5)
+    max_p95 = max(float(g["maxLatencyP95Ms"]), 1.0)
+    max_kb = max(float(g["maxTfliteKB"]), 512.0)
+
+    speed_p50_norm = float(np.clip(1.0 - (p50 / (max_p50 * 2.0)), 0.0, 1.0))
+    speed_p95_norm = float(np.clip(1.0 - (p95 / (max_p95 * 2.0)), 0.0, 1.0))
+    size_norm = float(np.clip(1.0 - (kb / (max_kb * 1.5)), 0.0, 1.0))
+    ece_norm = float(np.clip(1.0 - (ece / 0.16), 0.0, 1.0))
+
+    accuracy_balance = 0.14 * test_acc + 0.10 * macro_f1 + 0.06 * worst_word
+    practical_threshold = 0.13 * prec + 0.12 * accept
+    safety_calibration = 0.13 * (1.0 - fpr) + 0.07 * ece_norm
+    speed_efficiency = 0.08 * speed_p95_norm + 0.04 * speed_p50_norm + 0.03 * size_norm
+    robustness = 0.10 * stress_acc
+    total = accuracy_balance + practical_threshold + safety_calibration + speed_efficiency + robustness
+
+    return {
+        "accuracyBalance": round(accuracy_balance, 4),
+        "practicalThreshold": round(practical_threshold, 4),
+        "safetyCalibration": round(safety_calibration, 4),
+        "speedEfficiency": round(speed_efficiency, 4),
+        "robustness": round(robustness, 4),
+        "totalScore": round(total, 4),
+    }
+
+
+def rank_model_candidates(results: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Rank models with hard deployment gates taking strict priority over raw score."""
+    return sorted(
+        results,
+        key=lambda r: (
+            0 if r.get("constraints", {}).get("allPassed", False) else 1,
+            len(r.get("constraints", {}).get("failedGates", [])),
+            -float(r.get("compositeScore", 0.0)),
+            -float(r.get("testAcc", 0.0)),
+            float(r.get("latencyMs", {}).get("p95Ms", 999.0)),
+        ),
+    )
+
+
+def _build_stress_test_set(X_test: np.ndarray, seed: int) -> np.ndarray:
+    """Deterministic tilted, low-FPS, jittered, resting-hand-dropped stress test copy of X_test."""
+    rng = np.random.default_rng(seed + 777)
+    return np.stack(
+        [
+            augment_sequence_262(seq, rng, allow_mirror=False, resting_hand_drop_prob=0.25)
+            for seq in X_test
+        ],
+        axis=0,
+    ).astype(np.float32)
+
+
 def _write_model_comparison_report(
     leaderboard_summary: Sequence[Dict[str, Any]],
     out_dir: Path,
@@ -354,50 +481,79 @@ def _write_model_comparison_report(
 
     csv_rows: List[Dict[str, Any]] = []
     md_lines = [
-        f"# So sánh các kiến trúc mô hình nhận diện VSL-HCM ({stage})",
+        f"# So sánh các kiến trúc mô hình nhận diện VSL Miền Nam ({stage})",
         "",
         f"- Chế độ chia tập: `{split_mode}`",
         f"- Số kiến trúc so sánh: `{len(leaderboard_summary)}`",
         "",
-        "| Hạng | Kiến trúc | Mô tả | Params | Test Acc | Macro-F1 | Prec@0.8 | Accept Rate | Báo giả `none` | ECE | P50 (ms) | TFLite (KB) | Điểm tổng hợp |",
-        "|---:|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+        "| Hạng | Kiến trúc | Gate | Test Acc | Macro-F1 | Từ yếu nhất | Bật (>=90%) | Prec@0.8 | Accept@0.8 | Báo giả `none` | ECE | Stress Acc | P50 / P95 (ms) | FPS | TFLite (KB) | Params | Điểm tổng hợp |",
+        "|---:|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for rank, r in enumerate(leaderboard_summary, start=1):
         op = r.get("operatingPoint", {})
         lat = r.get("latencyMs", {})
+        cons = r.get("constraints", {})
+        bd = r.get("scoreBreakdown", {})
         bb = str(r["backbone"])
         desc = BACKBONE_DESCRIPTIONS.get(bb, bb)
         chosen = " **(CHỌN)**" if rank == 1 else ""
+        gate_label = (
+            f"PASS ({cons.get('passedCount', 0)}/{cons.get('totalGates', 6)})"
+            if cons.get("allPassed", False)
+            else f"FAIL ({', '.join(cons.get('failedGates', []))})"
+        )
+        p50 = float(lat.get("p50Ms", 0.0))
+        p95 = float(lat.get("p95Ms", 0.0))
+        fps = round(1000.0 / max(p50, 0.05), 1)
+        stress_acc = float(r.get("stressTestAcc", r.get("testAcc", 0.0)))
+        worst_acc = float(r.get("worstWordAcc", 0.0))
+        enabled_cnt = int(r.get("enabledWordsCount", 0))
+        total_words = int(r.get("trainedWordsCount", 0))
+
         csv_rows.append(
             {
                 "rank": rank,
                 "backbone": bb,
                 "description": desc,
+                "gateStatus": "PASS" if cons.get("allPassed", False) else "FAIL",
+                "failedGates": ";".join(cons.get("failedGates", [])),
                 "params": r["params"],
                 "epochsTrained": r["epochsTrained"],
                 "bestValAcc": r["bestValAcc"],
                 "testAcc": r["testAcc"],
                 "testMacroF1": r["testMacroF1"],
+                "worstWordAcc": worst_acc,
+                "enabledWordsCount": enabled_cnt,
+                "trainedWordsCount": total_words,
+                "stressTestAcc": stress_acc,
                 "acceptedWordPrecision": op.get("acceptedWordPrecision", 0.0),
                 "wordAcceptRate": op.get("wordAcceptRate", 0.0),
                 "noneFalsePositiveRate": op.get("noneFalsePositiveRate", 0.0),
                 "expectedCalibrationError": op.get("expectedCalibrationError", 0.0),
-                "p50Ms": lat.get("p50Ms", 0.0),
-                "p95Ms": lat.get("p95Ms", 0.0),
+                "p50Ms": p50,
+                "p95Ms": p95,
+                "throughputFps": fps,
                 "tfliteKB": r["tfliteKB"],
                 "trainSeconds": r["trainSeconds"],
+                "scoreAccuracyBalance": bd.get("accuracyBalance", 0.0),
+                "scorePracticalThreshold": bd.get("practicalThreshold", 0.0),
+                "scoreSafetyCalibration": bd.get("safetyCalibration", 0.0),
+                "scoreSpeedEfficiency": bd.get("speedEfficiency", 0.0),
+                "scoreRobustness": bd.get("robustness", 0.0),
                 "compositeScore": r["compositeScore"],
             }
         )
         md_lines.append(
-            f"| {rank} | `{bb}`{chosen} | {desc} | {int(r['params']):,} | "
+            f"| {rank} | `{bb}`{chosen} | {gate_label} | "
             f"{float(r['testAcc']):.2%} | {float(r['testMacroF1']):.2%} | "
+            f"{worst_acc:.2%} | {enabled_cnt}/{total_words} | "
             f"{float(op.get('acceptedWordPrecision', 0.0)):.2%} | "
             f"{float(op.get('wordAcceptRate', 0.0)):.2%} | "
             f"{float(op.get('noneFalsePositiveRate', 0.0)):.2%} | "
             f"{float(op.get('expectedCalibrationError', 0.0)):.4f} | "
-            f"{float(lat.get('p50Ms', 0.0)):.3f} | {float(r['tfliteKB']):.1f} | "
-            f"{float(r['compositeScore']):.4f} |"
+            f"{stress_acc:.2%} | {p50:.2f} / {p95:.2f} | {fps:.0f} | "
+            f"{float(r['tfliteKB']):.1f} | {int(r['params']):,} | "
+            f"**{float(r['compositeScore']) * 100:.2f}/100** |"
         )
 
     if csv_rows:
@@ -409,9 +565,18 @@ def _write_model_comparison_report(
     md_lines.extend(
         [
             "",
-            "## Tiêu chí chọn mô hình tốt nhất (`compositeScore`)",
-            "- Công thức: `0.45 * TestAcc + 0.35 * MacroF1 + 0.20 * (1 - noneFalsePositiveRate)` (ưu tiên độ chính xác từng từ đồng đều và hạn chế báo giả khi tay nghỉ/chuyển tiếp).",
-            "- Toàn bộ mô hình xuất chuẩn `TFLITE_BUILTINS` (float32 không mất mát), chạy dưới vài mili-giây trên CPU Android offline.",
+            "## Ràng buộc cứng triển khai trên điện thoại (Hard Deployment Gates)",
+            "- Tốc độ CPU TFLite: `P50 <= 5.0 ms`, `P95 <= 15.0 ms` (chạy mượt không giật khung hình).",
+            "- Dung lượng TFLite: `<= 5,120 KB` (`5.0 MB`).",
+            "- An toàn khóa từ ở ngưỡng App (`0.80`): `Precision >= 95%`, `Báo giả none <= 10%`, `ECE <= 0.08`.",
+            "- Mô hình đạt toàn bộ ràng buộc cứng luôn được ưu tiên xếp trên mô hình vi phạm bất kỳ ràng buộc nào.",
+            "",
+            "## Công thức điểm tổng hợp đa yếu tố (`100 điểm`)",
+            "- **30% Chính xác & Đồng đều từng từ:** `14% Test Acc + 10% Macro-F1 + 6% Từ yếu nhất`.",
+            "- **25% Mượt thực chiến tại ngưỡng App (`0.80`):** `13% Precision@0.8 + 12% Accept Rate@0.8`.",
+            "- **20% Chống báo giả & Hiệu chuẩn xác suất:** `13% (1 - None FPR) + 7% Calibration ECE`.",
+            "- **15% Tốc độ & Tài nguyên di động:** `8% P95 Latency + 4% P50 Latency + 3% TFLite Size`.",
+            "- **10% Độ bền điều kiện thực tế (Stress-Test):** đánh giá trên bản biến dạng góc `±18°`, rung FPS thấp & ẩn tay nghỉ 1 tay.",
             "",
         ]
     )
@@ -433,46 +598,89 @@ def _save_model_comparison_png(
 
     names = [str(r["backbone"]) for r in leaderboard_summary]
     x = np.arange(len(names))
-    fig, axes = plt.subplots(1, 3, figsize=(19, 5.5))
-    fig.suptitle(title, fontsize=14, fontweight="bold")
+    fig, axes = plt.subplots(2, 2, figsize=(18, 12))
+    fig.suptitle(title, fontsize=15, fontweight="bold")
 
-    # 1. Test Accuracy vs Macro-F1
+    # 1. Test Accuracy, Macro-F1 & Real-World Stress Accuracy
     accs = [float(r["testAcc"]) * 100.0 for r in leaderboard_summary]
     f1s = [float(r["testMacroF1"]) * 100.0 for r in leaderboard_summary]
-    w = 0.36
-    axes[0].bar(x - w / 2, accs, w, label="Test Acc (%)", color="#2563EB")
-    axes[0].bar(x + w / 2, f1s, w, label="Macro-F1 (%)", color="#16A34A")
-    axes[0].set_title("1. Độ chính xác & Macro-F1")
-    axes[0].set_xticks(x)
-    axes[0].set_xticklabels(names, rotation=25, ha="right", fontsize=9)
-    axes[0].set_ylim(0, 105)
-    axes[0].grid(True, axis="y", alpha=0.3)
-    axes[0].legend()
+    stresses = [float(r.get("stressTestAcc", r["testAcc"])) * 100.0 for r in leaderboard_summary]
+    w = 0.26
+    axes[0, 0].bar(x - w, accs, w, label="Test Acc (%)", color="#2563EB")
+    axes[0, 0].bar(x, f1s, w, label="Macro-F1 (%)", color="#16A34A")
+    axes[0, 0].bar(x + w, stresses, w, label="Stress Acc (nghieng/1-tay) (%)", color="#F59E0B")
+    axes[0, 0].axhline(90, color="#64748B", linestyle="--", linewidth=1)
+    axes[0, 0].set_title("1. Do chinh xac, Macro-F1 & Do ben thuc te")
+    axes[0, 0].set_xticks(x)
+    axes[0, 0].set_xticklabels(names, rotation=20, ha="right", fontsize=9)
+    axes[0, 0].set_ylim(0, 106)
+    axes[0, 0].grid(True, axis="y", alpha=0.3)
+    axes[0, 0].legend(fontsize=8)
 
-    # 2. Precision@0.8 vs none False Positive Rate
+    # 2. Pareto Frontier: Latency P95 (ms) vs Test Accuracy (%) (bubble size = TFLite KB)
+    p95s = [float(r["latencyMs"].get("p95Ms", r["latencyMs"].get("p50Ms", 1.0))) for r in leaderboard_summary]
+    kbs = [float(r["tfliteKB"]) for r in leaderboard_summary]
+    bubble_sizes = [max(90.0, kb * 0.25) for kb in kbs]
+    colors_gate = [
+        "#16A34A" if r.get("constraints", {}).get("allPassed", False) else "#DC2626"
+        for r in leaderboard_summary
+    ]
+    axes[0, 1].scatter(p95s, accs, s=bubble_sizes, c=colors_gate, alpha=0.78, edgecolors="#0F172A", linewidth=1.2)
+    for idx_m, nm in enumerate(names):
+        axes[0, 1].annotate(
+            f"{nm}\n({p95s[idx_m]:.2f}ms, {kbs[idx_m]:.0f}KB)",
+            (p95s[idx_m], accs[idx_m]),
+            textcoords="offset points",
+            xytext=(6, 4),
+            fontsize=8,
+        )
+    axes[0, 1].axvline(15.0, color="#16A34A", linestyle="--", label="Rang buoc P95 <= 15ms")
+    axes[0, 1].set_title("2. Pareto Toc do (P95 ms) vs Do chinh xac (Co bong = KB)")
+    axes[0, 1].set_xlabel("Do tre P95 TFLite CPU (ms) - cang thap cang muot")
+    axes[0, 1].set_ylabel("Test Accuracy (%)")
+    axes[0, 1].grid(True, alpha=0.3)
+    axes[0, 1].legend(fontsize=8)
+
+    # 3. Safety & Calibration: Prec@0.8, Accept@0.8, None FPR
     precs = [float(r["operatingPoint"]["acceptedWordPrecision"]) * 100.0 for r in leaderboard_summary]
+    accepts = [float(r["operatingPoint"]["wordAcceptRate"]) * 100.0 for r in leaderboard_summary]
     fprs = [float(r["operatingPoint"]["noneFalsePositiveRate"]) * 100.0 for r in leaderboard_summary]
-    axes[1].bar(x - w / 2, precs, w, label="Precision@0.8 (%)", color="#0EA5E9")
-    axes[1].bar(x + w / 2, fprs, w, label="Báo giả none (%) (thấp tốt)", color="#DC2626")
-    axes[1].set_title("2. Độ tin cậy khóa từ & Chống báo giả")
-    axes[1].set_xticks(x)
-    axes[1].set_xticklabels(names, rotation=25, ha="right", fontsize=9)
-    axes[1].set_ylim(0, 105)
-    axes[1].grid(True, axis="y", alpha=0.3)
-    axes[1].legend()
+    axes[1, 0].bar(x - w, precs, w, label="Prec@0.8 (%)", color="#0EA5E9")
+    axes[1, 0].bar(x, accepts, w, label="Accept@0.8 (%)", color="#6366F1")
+    axes[1, 0].bar(x + w, fprs, w, label="Bao gia none (%) (<=10%)", color="#DC2626")
+    axes[1, 0].axhline(10.0, color="#DC2626", linestyle=":", linewidth=1.2)
+    axes[1, 0].axhline(95.0, color="#0EA5E9", linestyle=":", linewidth=1.2)
+    axes[1, 0].set_title("3. An toan khoa tu (@0.80) & Chong bao gia")
+    axes[1, 0].set_xticks(x)
+    axes[1, 0].set_xticklabels(names, rotation=20, ha="right", fontsize=9)
+    axes[1, 0].set_ylim(0, 108)
+    axes[1, 0].grid(True, axis="y", alpha=0.3)
+    axes[1, 0].legend(fontsize=8)
 
-    # 3. TFLite Latency (ms) & Size (KB)
-    p50s = [float(r["latencyMs"]["p50Ms"]) for r in leaderboard_summary]
-    kbs = [float(r["tfliteKB"]) / 100.0 for r in leaderboard_summary]
-    axes[2].bar(x - w / 2, p50s, w, label="Latency P50 (ms)", color="#7C3AED")
-    axes[2].bar(x + w / 2, kbs, w, label="Size (x100 KB)", color="#F59E0B")
-    axes[2].set_title("3. Tốc độ chạy & Dung lượng TFLite")
-    axes[2].set_xticks(x)
-    axes[2].set_xticklabels(names, rotation=25, ha="right", fontsize=9)
-    axes[2].grid(True, axis="y", alpha=0.3)
-    axes[2].legend()
+    # 4. Multi-factor Weighted Score Breakdown (100-point stacked bar + Gate PASS/FAIL)
+    s_acc = np.array([float(r.get("scoreBreakdown", {}).get("accuracyBalance", 0.0)) * 100 for r in leaderboard_summary])
+    s_prac = np.array([float(r.get("scoreBreakdown", {}).get("practicalThreshold", 0.0)) * 100 for r in leaderboard_summary])
+    s_safe = np.array([float(r.get("scoreBreakdown", {}).get("safetyCalibration", 0.0)) * 100 for r in leaderboard_summary])
+    s_spd = np.array([float(r.get("scoreBreakdown", {}).get("speedEfficiency", 0.0)) * 100 for r in leaderboard_summary])
+    s_rob = np.array([float(r.get("scoreBreakdown", {}).get("robustness", 0.0)) * 100 for r in leaderboard_summary])
 
-    plt.tight_layout(rect=[0, 0.02, 1, 0.93])
+    axes[1, 1].barh(names[::-1], s_acc[::-1], label="Chinh xac (30)", color="#2563EB")
+    axes[1, 1].barh(names[::-1], s_prac[::-1], left=s_acc[::-1], label="Thuc chien (25)", color="#0EA5E9")
+    axes[1, 1].barh(names[::-1], s_safe[::-1], left=(s_acc + s_prac)[::-1], label="An toan (20)", color="#16A34A")
+    axes[1, 1].barh(names[::-1], s_spd[::-1], left=(s_acc + s_prac + s_safe)[::-1], label="Toc do/Nhe (15)", color="#7C3AED")
+    axes[1, 1].barh(names[::-1], s_rob[::-1], left=(s_acc + s_prac + s_safe + s_spd)[::-1], label="Ben bi (10)", color="#F59E0B")
+    totals = (s_acc + s_prac + s_safe + s_spd + s_rob)[::-1]
+    rev_rows = list(leaderboard_summary)[::-1]
+    for i_bar, tot in enumerate(totals):
+        tag = "PASS" if rev_rows[i_bar].get("constraints", {}).get("allPassed", False) else "FAIL"
+        axes[1, 1].text(tot + 0.8, i_bar, f"{tot:.1f} [{tag}]", va="center", fontsize=8, fontweight="bold")
+    axes[1, 1].set_xlim(0, 112)
+    axes[1, 1].set_title("4. Xep hang Diem da yeu to (100 diem) & Gate")
+    axes[1, 1].set_xlabel("Tong diem (/100)")
+    axes[1, 1].grid(True, axis="x", alpha=0.3)
+    axes[1, 1].legend(fontsize=8, loc="lower right")
+
+    plt.tight_layout(rect=[0, 0.02, 1, 0.94])
     plt.savefig(out_path, dpi=160)
     plt.close(fig)
 
@@ -668,6 +876,7 @@ def _train_single_backbone(
     batch_size: int,
     seed: int,
     X_gold_src: np.ndarray | None = None,
+    X_stress_test: np.ndarray | None = None,
     verbose: int = 2,
 ) -> Dict[str, Any]:
     import tensorflow as tf
@@ -785,7 +994,48 @@ def _train_single_backbone(
     )
     cm = confusion_matrix(y_test, test_pred, labels=active_idx)
     elapsed_s = round(time.perf_counter() - t0, 1)
-    composite = test_acc * 0.45 + test_macro_f1 * 0.35 + (1.0 - op_metrics["noneFalsePositiveRate"]) * 0.20
+
+    # Per-word balance (worst-word accuracy & enabled count >= target)
+    target_acc = float(cfg["enabledCriteria"]["targetEnabledValAcc"])
+    word_recalls: List[float] = []
+    enabled_cnt = 0
+    trained_words_cnt = 0
+    for idx in active_idx:
+        if idx == none_idx:
+            continue
+        mask = y_test == idx
+        if not np.any(mask):
+            continue
+        trained_words_cnt += 1
+        rec = float(np.mean(test_pred[mask] == idx))
+        word_recalls.append(rec)
+        if rec >= target_acc:
+            enabled_cnt += 1
+    worst_word_acc = float(min(word_recalls)) if word_recalls else test_acc
+
+    # Real-world stress test (tilt, low FPS, jitter, 1-hand resting-hand dropout)
+    if X_stress_test is not None and len(X_stress_test) == len(y_test):
+        stress_raw = compute_masked_active_logits(model.predict(X_stress_test, verbose=0), active_idx)
+        stress_probs = softmax_logits(stress_raw, temperature=temperature)
+        stress_pred = np.argmax(stress_probs, axis=-1)
+        stress_acc = float(np.mean(stress_pred == y_test))
+    else:
+        stress_acc = test_acc
+
+    tflite_kb = round(tflite_path.stat().st_size / 1024.0, 1)
+    gates_cfg = cfg.get("deploymentGates", DEFAULT_DEPLOYMENT_GATES)
+    eval_bundle = {
+        "testAcc": round(test_acc, 4),
+        "testMacroF1": round(test_macro_f1, 4),
+        "worstWordAcc": round(worst_word_acc, 4),
+        "stressTestAcc": round(stress_acc, 4),
+        "tfliteKB": tflite_kb,
+        "latencyMs": latency,
+        "operatingPoint": op_metrics,
+    }
+    constraints = evaluate_model_constraints(eval_bundle, gates=gates_cfg)
+    score_breakdown = compute_multifactor_score(eval_bundle, gates=gates_cfg)
+    composite = score_breakdown["totalScore"]
 
     gold_logits: np.ndarray | None = None
     if X_gold_src is not None and len(X_gold_src) > 0:
@@ -809,11 +1059,17 @@ def _train_single_backbone(
         "bestValAcc": round(float(max(hist.history.get("val_accuracy", [0.0]))), 4),
         "testAcc": round(test_acc, 4),
         "testMacroF1": round(test_macro_f1, 4),
+        "worstWordAcc": round(worst_word_acc, 4),
+        "enabledWordsCount": enabled_cnt,
+        "trainedWordsCount": trained_words_cnt,
+        "stressTestAcc": round(stress_acc, 4),
         "temperature": temperature,
-        "tfliteKB": round(tflite_path.stat().st_size / 1024.0, 1),
+        "tfliteKB": tflite_kb,
         "latencyMs": latency,
         "trainSeconds": elapsed_s,
-        "compositeScore": round(composite, 4),
+        "constraints": constraints,
+        "scoreBreakdown": score_breakdown,
+        "compositeScore": composite,
         "operatingPoint": op_metrics,
         "history": {k: [float(v) for v in vals] for k, vals in hist.history.items()},
         "testProbs": test_probs,
@@ -833,7 +1089,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Train, K-Fold CV & benchmark VSL-HCM models.")
     parser.add_argument("--config", default=str(REPO_ROOT / "ml/config/vsl_hcm_v1.json"))
     parser.add_argument("--dataset", required=True, help="Path to extracted .npz file")
-    parser.add_argument("--stage", choices=["stage1", "stage2"], default="stage1")
+    parser.add_argument("--stage", default="stage2", help="Stage key inside config['stages'] (e.g. stage1, stage2, stage3_55)")
     parser.add_argument("--out-dir", default=str(REPO_ROOT / "ml/artifacts/hcm_v1"))
     parser.add_argument("--backbone", choices=list(SUPPORTED_BACKBONES), default="conformer")
     parser.add_argument("--compare-backbones", action="store_true")
@@ -868,11 +1124,14 @@ def main() -> None:
     hand_rates_keep = hand_rates_all[keep] if hand_rates_all is not None else None
     durations_keep = durations_all[keep] if durations_all is not None else None
 
+    splits_cfg = cfg.get("collectionPlan", {}).get(
+        "splits", {"trainRatio": 0.7, "valRatio": 0.15, "testRatio": 0.15}
+    )
     tr_idx, va_idx, te_idx, trained_active_idx, split_meta = prepare_dataset_splits_and_active_classes(
         signers=signers,
         y=y,
         active_idx=active_idx,
-        splits_cfg=cfg["collectionPlan"]["splits"],
+        splits_cfg=splits_cfg,
         seed=args.seed,
         split_hints=split_hints_keep,
     )
@@ -926,6 +1185,7 @@ def main() -> None:
 
     golden_pool = min(max(24, len(X_test)), len(X_test) + len(X_val))
     X_gold_src = np.concatenate([X_test, X_val], axis=0)[:golden_pool]
+    X_stress_test = _build_stress_test_set(X_test, seed=args.seed)
 
     results = []
     for b in backbones_to_run:
@@ -947,25 +1207,28 @@ def main() -> None:
                 batch_size=args.batch_size,
                 seed=args.seed,
                 X_gold_src=X_gold_src,
+                X_stress_test=X_stress_test,
             )
         )
 
-    results.sort(key=lambda r: (-r["compositeScore"], -r["testAcc"]))
+    results = rank_model_candidates(results)
     best = results[0]
 
-    print("\n==================== 2. SO SANH CAC MO HINH (LEADERBOARD) ====================")
+    print("\n==================== 2. SO SANH CAC MO HINH (RANG BUOC & DA YEU TO) ====================")
     _print_table(
-        ["Backbone", "Params", "Test Acc", "Macro-F1", "Prec@0.8", "Bao gia `none`", "P50 ms", "TFLite"],
+        ["Backbone", "Gate", "Test Acc", "Macro-F1", "Stress", "Prec@0.8", "Bao gia", "P50/P95ms", "TFLite", "Diem/100"],
         [
             [
                 r["backbone"] + (" *CHON*" if r["backbone"] == best["backbone"] else ""),
-                f"{r['params']:,}",
+                "PASS" if r["constraints"]["allPassed"] else f"FAIL({len(r['constraints']['failedGates'])})",
                 f"{r['testAcc']:.2%}",
                 f"{r['testMacroF1']:.2%}",
+                f"{r['stressTestAcc']:.2%}",
                 f"{r['operatingPoint']['acceptedWordPrecision']:.2%}",
                 f"{r['operatingPoint']['noneFalsePositiveRate']:.2%}",
-                f"{r['latencyMs']['p50Ms']}ms",
-                f"{r['tfliteKB']:.1f} KB",
+                f"{r['latencyMs']['p50Ms']}/{r['latencyMs']['p95Ms']}",
+                f"{r['tfliteKB']:.0f}KB",
+                f"{r['compositeScore'] * 100:.2f}",
             ]
             for r in results
         ],

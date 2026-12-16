@@ -38,6 +38,7 @@ jest.mock('expo-camera', () => {
       getCameraPermissionsAsync: jest.fn(async () => ({ granted: false, canAskAgain: true })),
       requestCameraPermissionsAsync: jest.fn(async () => ({ granted: true, canAskAgain: true })),
       getMicrophonePermissionsAsync: jest.fn(async () => ({ granted: false, canAskAgain: true })),
+      requestMicrophonePermissionsAsync: jest.fn(async () => ({ granted: true, canAskAgain: true })),
     },
   };
 });
@@ -338,12 +339,21 @@ describe('UI Screens & MockEngine integration (Jest / RNTL)', () => {
     );
 
     speech.speak.mockClear();
-    // Tap replay button to replay latest entry
-    await fireEvent.press(screen.getByTestId('replay-btn'));
+    // Redundant replay button is removed; tapping latest chat bubble speaks it directly
+    expect(screen.queryByTestId('replay-btn')).toBeNull();
+    await fireEvent.press(screen.getByTestId('history-bubble-1'));
     expect(speech.speak).toHaveBeenCalledWith(
       'Tôi bị đau họng',
       expect.objectContaining({ language: 'vi-VN' })
     );
+
+    // Open full conversation history modal from header button and verify all 3 entries (including scrolled-off older one)
+    await fireEvent.press(screen.getByTestId('open-history-modal-btn'));
+    expect(screen.getByTestId('conversation-history-modal')).toBeTruthy();
+    expect(screen.getByText('Câu cũ đã trượt lên')).toBeTruthy();
+    await fireEvent.changeText(screen.getByTestId('history-search-input'), 'bác sĩ');
+    expect(screen.queryByText('Câu cũ đã trượt lên')).toBeNull();
+    await fireEvent.press(screen.getByTestId('history-modal-close-btn'));
 
     // Clear history button
     await fireEvent.press(screen.getByTestId('clear-history-btn'));
@@ -416,13 +426,16 @@ describe('UI Screens & MockEngine integration (Jest / RNTL)', () => {
       </ThemeProvider>
     );
 
-    expect(screen.getByText('NGUYÊN MẪU THAM CHIẾU (20 TỪ)')).toBeTruthy();
+    expect(screen.getByText('NGUYÊN MẪU THAM CHIẾU (55 TỪ)')).toBeTruthy();
     await fireEvent.press(screen.getByTestId('dict-group-y_te'));
-    expect(screen.queryByText('NGUYÊN MẪU THAM CHIẾU (20 TỪ)')).toBeNull();
+    expect(screen.queryByText('NGUYÊN MẪU THAM CHIẾU (55 TỪ)')).toBeNull();
     expect(screen.getByText('Đau')).toBeTruthy();
 
+    await fireEvent.press(screen.getByTestId('dict-group-giao_tiep'));
+    expect(screen.getByText('Đồng ý')).toBeTruthy();
+
     await fireEvent.press(screen.getByTestId('dict-group-all'));
-    expect(screen.getByText('NGUYÊN MẪU THAM CHIẾU (20 TỪ)')).toBeTruthy();
+    expect(screen.getByText('NGUYÊN MẪU THAM CHIẾU (55 TỪ)')).toBeTruthy();
 
     await unmount();
   });
@@ -559,8 +572,8 @@ describe('UI Screens & MockEngine integration (Jest / RNTL)', () => {
       </ThemeProvider>
     );
 
-    // Trigger replay -> speaking-status-bar appears for deaf user + Stop button stops TTS
-    await fireEvent.press(screen.getByTestId('replay-btn'));
+    // Tap bubble directly -> speaking-status-bar appears for deaf user + Stop button stops TTS
+    await fireEvent.press(screen.getByTestId('history-bubble-0'));
     expect(screen.getByTestId('speaking-status-bar')).toBeTruthy();
     expect(screen.getByText('Đang đọc: Nhà vệ sinh ở cuối hành lang')).toBeTruthy();
 
@@ -914,5 +927,349 @@ describe('UI Screens & MockEngine integration (Jest / RNTL)', () => {
     } finally {
       addListenerSpy.mockRestore();
     }
+  });
+
+  test('Deaf UX upgrades: TopBar SOS, SosOverlay speak/flip, OtherSpeechSheet 1-tap, LargeText zoom, Dictionary readiness', async () => {
+    // 1. TopBar exposes compact SOS on CommunicateTab
+    const { unmount: unmountComm } = await render(
+      <ThemeProvider>
+        <CommunicateTab />
+      </ThemeProvider>
+    );
+    expect(screen.getByTestId('topbar-sos-button')).toBeTruthy();
+
+    // 2. OtherSpeechSheet displays stranger welcome banner + 1-tap quick reply
+    await fireEvent.press(screen.getByTestId('open-other-sheet-btn'));
+    expect(screen.getByTestId('other-person-welcome-banner')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('other-quick-reply-0'));
+    expect(useSystemStore.getState().history.some((h) => h.speaker === 'other' && h.text === 'Có')).toBe(true);
+    await unmountComm();
+
+    // 3. LargeTextModal supports A+ / A- zoom buttons
+    const RN = require('react-native');
+    const { LargeTextModal } = require('../../src/core/theme/LargeTextModal.tsx');
+    const { unmount: unmountLarge } = await render(
+      <ThemeProvider>
+        <LargeTextModal visible text="Xin chào" onClose={() => {}} />
+      </ThemeProvider>
+    );
+    const initialSize = RN.StyleSheet.flatten(screen.getByTestId('presenter-text').props.style).fontSize;
+    await fireEvent.press(screen.getByTestId('presenter-zoom-in-btn'));
+    const zoomedSize = RN.StyleSheet.flatten(screen.getByTestId('presenter-text').props.style).fontSize;
+    expect(zoomedSize).toBeGreaterThan(initialSize);
+    await unmountLarge();
+
+    // 4. SosOverlay shows speak-aloud & 180-deg flip controls
+    useSosStore.setState({ state: 'active', progress: 1, hint: null });
+    const { unmount: unmountSos } = await render(
+      <ThemeProvider>
+        <SosOverlay />
+      </ThemeProvider>
+    );
+    expect(screen.getByTestId('sos-speak-button')).toBeTruthy();
+    expect(screen.getByTestId('sos-flip-button')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('sos-stop-button'));
+    await unmountSos();
+
+    // 5. DictionaryTab distinguishes enabled vs experimental words clearly and hides noisy top prototype banner
+    const { unmount: unmountDict } = await render(
+      <ThemeProvider>
+        <DictionaryTab />
+      </ThemeProvider>
+    );
+    expect(screen.getByTestId('dict-status-xin_chao')).toBeTruthy();
+    expect(screen.getByTestId('dict-status-nuoc')).toBeTruthy();
+    expect(screen.queryByText(/Từ điển nguyên mẫu tham chiếu/)).toBeNull();
+    await unmountDict();
+
+    // 6. LaunchSplashView renders Zalo-style branded startup screen & progress bar
+    const { LaunchSplashView } = require('../../src/core/theme/LaunchSplashView.tsx');
+    const { unmount: unmountLaunch } = await render(
+      <ThemeProvider>
+        <LaunchSplashView statusText="Đang chuẩn bị dữ liệu trên máy..." />
+      </ThemeProvider>
+    );
+    expect(screen.getByTestId('launch-splash-view')).toBeTruthy();
+    expect(screen.getByTestId('launch-progress-fill')).toBeTruthy();
+    expect(screen.getByText('HandTalk')).toBeTruthy();
+    await unmountLaunch();
+
+    // 7. Full-screen Card Editor supports sticky top Close/Save and custom topic entry
+    const { unmount: unmountCards } = await render(
+      <ThemeProvider>
+        <CardsTab />
+      </ThemeProvider>
+    );
+    await fireEvent.press(screen.getByText(VI_STRINGS.cards.createButton));
+    expect(screen.getByTestId('card-editor-modal')).toBeTruthy();
+    expect(screen.getByTestId('card-editor-close-btn')).toBeTruthy();
+    expect(screen.getByTestId('card-editor-save-btn')).toBeTruthy();
+    await fireEvent.changeText(screen.getByTestId('card-editor-content-input'), 'Cho mình hỏi phòng học A2');
+    await fireEvent.press(screen.getByTestId('card-topic-custom-btn'));
+    await fireEvent.changeText(screen.getByTestId('card-custom-topic-input'), 'Trường học');
+    await fireEvent.press(screen.getByTestId('card-editor-save-btn'));
+    expect(screen.queryByTestId('card-editor-modal')).toBeNull();
+    expect(screen.getByText('Cho mình hỏi phòng học A2')).toBeTruthy();
+
+    // 8. Tapping a personal card opens detail modal WITH Pin / Edit / Delete + floating Undo Snackbar
+    await fireEvent.press(screen.getByText('Cho mình hỏi phòng học A2'));
+    expect(screen.getByTestId('presenter-pin-btn')).toBeTruthy();
+    expect(screen.getByTestId('presenter-edit-btn')).toBeTruthy();
+    expect(screen.getByTestId('presenter-delete-btn')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('presenter-delete-btn'));
+    expect(screen.getByTestId('cards-undo-snackbar')).toBeTruthy();
+    expect(screen.getByTestId('cards-undo-title')).toHaveTextContent('Đã xóa 1 thẻ');
+    expect(screen.getByTestId('cards-undo-title').props.numberOfLines).toBeUndefined();
+    await fireEvent.press(screen.getByTestId('cards-undo-btn'));
+    expect(screen.getByText('Cho mình hỏi phòng học A2')).toBeTruthy();
+
+    // 8b. Sequential single-card deletes show clear 2-line Undo message without truncation
+    await act(async () => {
+      const store = useCardsStore.getState();
+      const personal = store.listCards({ scope: 'mine' });
+      expect(personal.length).toBeGreaterThanOrEqual(2);
+      store.deleteCard(personal[0].id);
+      store.deleteCard(personal[1].id);
+    });
+    expect(screen.getByTestId('cards-undo-title')).toHaveTextContent('Vừa xóa 1 thẻ');
+    expect(screen.getByTestId('cards-undo-subtitle')).toHaveTextContent('Tổng 2 thẻ chờ hoàn tác');
+    await fireEvent.press(screen.getByTestId('cards-undo-btn'));
+    expect(screen.getByTestId('cards-undo-title')).toHaveTextContent('Đã xóa 1 thẻ');
+    await fireEvent.press(screen.getByTestId('cards-undo-btn'));
+    expect(screen.queryByTestId('cards-undo-snackbar')).toBeNull();
+
+    // 9. Multi-select batch delete deletes all selected personal cards and restores them in 1 Undo tap
+    await fireEvent.press(screen.getByTestId('cards-multi-select-btn'));
+    await fireEvent.press(screen.getByTestId('cards-select-all-btn'));
+    await fireEvent.press(screen.getByTestId('cards-batch-delete-btn'));
+    expect(screen.getByTestId('cards-undo-snackbar')).toBeTruthy();
+    expect(screen.queryByText('Cho mình hỏi phòng học A2')).toBeNull();
+    await fireEvent.press(screen.getByTestId('cards-undo-btn'));
+    expect(screen.getByText('Cho mình hỏi phòng học A2')).toBeTruthy();
+    await unmountCards();
+  });
+
+  test('SettingsTab & AccountAuthModal: enforces Guest honesty when disabled and exposes Email/Register/Reset/Logout/Delete when enabled', async () => {
+    // 1. Default offline release mode (accountEnabled=false): no login/register buttons shown
+    useSystemStore.setState({
+      accountEnabled: false,
+      userAccount: { isLoggedIn: false, provider: 'guest', syncStatus: 'offline' },
+    });
+    const { unmount: unmountOffline } = await render(
+      <ThemeProvider>
+        <SettingsTab />
+      </ThemeProvider>
+    );
+    expect(screen.queryByTestId('settings-open-login-btn')).toBeNull();
+    expect(screen.queryByTestId('settings-open-register-btn')).toBeNull();
+    await unmountOffline();
+
+    // 2. Cloud auth enabled + Guest -> opens AccountAuthModal (Login / Register / Reset + Continue as Guest)
+    useSystemStore.setState({
+      accountEnabled: true,
+      userAccount: { isLoggedIn: false, provider: 'guest', syncStatus: 'offline' },
+    });
+    const { unmount: unmountGuest } = await render(
+      <ThemeProvider>
+        <SettingsTab />
+      </ThemeProvider>
+    );
+    expect(screen.getByTestId('settings-open-login-btn')).toBeTruthy();
+    expect(screen.getByTestId('settings-open-register-btn')).toBeTruthy();
+
+    await fireEvent.press(screen.getByTestId('settings-open-register-btn'));
+    expect(screen.getByTestId('account-auth-modal')).toBeTruthy();
+    expect(screen.getByTestId('auth-name-input')).toBeTruthy();
+    expect(screen.getByTestId('auth-confirm-password-input')).toBeTruthy();
+
+    await fireEvent.press(screen.getByTestId('auth-tab-login'));
+    expect(screen.getByTestId('auth-forgot-password-btn')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('auth-forgot-password-btn'));
+    expect(screen.getByText('Quên mật khẩu')).toBeTruthy();
+
+    await fireEvent.press(screen.getByTestId('auth-continue-guest-btn'));
+    expect(screen.queryByTestId('account-auth-modal')).toBeNull();
+    await unmountGuest();
+
+    // 3. Logged-in user sees opt-in History sync switch, Sync Now, 3-option Logout, and 2-step Delete Account
+    useSystemStore.setState({
+      accountEnabled: true,
+      syncHistoryEnabled: false,
+      userAccount: {
+        isLoggedIn: true,
+        email: 'duy@example.com',
+        displayName: 'Duy',
+        provider: 'google',
+        syncStatus: 'synced',
+      },
+    });
+    const { unmount: unmountLoggedIn } = await render(
+      <ThemeProvider>
+        <SettingsTab />
+      </ThemeProvider>
+    );
+    expect(screen.getByTestId('settings-sync-history-switch')).toBeTruthy();
+    expect(screen.getByTestId('settings-sync-now-btn')).toBeTruthy();
+
+    await fireEvent.press(screen.getByTestId('settings-logout-btn'));
+    expect(screen.getByTestId('settings-logout-choices')).toBeTruthy();
+    expect(screen.getByTestId('logout-choice-sync')).toBeTruthy();
+    expect(screen.getByTestId('logout-choice-keep')).toBeTruthy();
+    expect(screen.getByTestId('logout-choice-discard')).toBeTruthy();
+
+    await fireEvent.press(screen.getByTestId('settings-delete-account-btn'));
+    expect(screen.getByTestId('settings-delete-account-confirm')).toBeTruthy();
+    await unmountLoggedIn();
+
+    // Restore clean default state
+    useSystemStore.setState({
+      accountEnabled: false,
+      userAccount: { isLoggedIn: false, provider: 'guest', syncStatus: 'offline' },
+    });
+  });
+
+  test('Continuous Vietnamese Speech-to-Text stitches long multi-sentence speech and OtherSpeechSheet renders full-screen Live Transcribe controls', async () => {
+    const {
+      stitchTranscriptSegment,
+      composeLiveTranscript,
+    } = require('../../src/features/communicate/nativeSpeechToText.ts');
+
+    // 1. Multi-sentence stitching preserves Vietnamese capitalization and commas/sentence boundaries
+    expect(stitchTranscriptSegment('', 'xin chào bác sĩ')).toBe('Xin chào bác sĩ');
+    expect(stitchTranscriptSegment('Xin chào bác sĩ', 'tôi bị đau bụng từ sáng nay')).toBe(
+      'Xin chào bác sĩ, tôi bị đau bụng từ sáng nay'
+    );
+    expect(stitchTranscriptSegment('Tôi cần uống thuốc gì?', 'uống sau khi ăn nhé')).toBe(
+      'Tôi cần uống thuốc gì? Uống sau khi ăn nhé'
+    );
+    expect(composeLiveTranscript('Xin chào bác sĩ,', 'mời bạn ngồi xuống')).toBe(
+      'Xin chào bác sĩ, mời bạn ngồi xuống'
+    );
+
+    // 2. Full-screen OtherSpeechSheet supports 180-deg flip, long speech text, clear, and graceful mic fallback
+    const RN = require('react-native');
+    const speech = require('expo-speech');
+    speech.stop.mockClear();
+    const onSubmit = jest.fn();
+    const onClose = jest.fn();
+
+    const { unmount } = await render(
+      <ThemeProvider>
+        <OtherSpeechSheet visible onClose={onClose} onSubmit={onSubmit} />
+      </ThemeProvider>
+    );
+
+    expect(screen.getByTestId('other-speech-sheet')).toBeTruthy();
+    expect(screen.getByTestId('other-speech-mic-btn')).toBeTruthy();
+    expect(screen.getByTestId('other-sheet-flip-btn')).toBeTruthy();
+
+    // Flip 180° rotates the reading canvas cleanly for cross-table viewing
+    await fireEvent.press(screen.getByTestId('other-sheet-flip-btn'));
+    const flippedStyle = RN.StyleSheet.flatten(screen.getByTestId('other-speech-canvas').props.style);
+    expect(flippedStyle.transform).toEqual([{ rotate: '180deg' }]);
+
+    // Tapping mic stops active TTS and shows friendly fallback banner when native Android STT module is absent in Jest
+    await fireEvent.press(screen.getByTestId('other-speech-mic-btn'));
+    expect(speech.stop).toHaveBeenCalled();
+    expect(screen.getByTestId('other-speech-error-banner')).toBeTruthy();
+
+    // Long multi-sentence speech (>200 chars, previously truncated) works cleanly without truncation
+    const longReply =
+      'Chào bạn, đơn thuốc của bạn gồm hai loại: thuốc giảm đau uống sáng tối sau khi ăn, và thuốc dạ dày uống trước ăn 30 phút. Nếu sau ba ngày không đỡ thì quay lại tái khám giúp bác sĩ nhé.';
+    await fireEvent.changeText(screen.getByTestId('other-speech-input'), longReply);
+    expect(screen.getByTestId('other-speech-clear-btn')).toBeTruthy();
+
+    await fireEvent.press(screen.getByTestId('other-sheet-submit-btn'));
+    expect(onSubmit).toHaveBeenCalledWith(longReply);
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    await unmount();
+  });
+
+  test('All-age deaf/mute UX polish: bubble 1-tap expand for long messages, full-screen TypeSpeechSheet >200 chars, mic tile icon, and Dictionary quick filters', async () => {
+    const longPartnerMsg =
+      'Bác sĩ dặn cô uống thuốc hạ sốt mỗi ngày hai lần sau khi ăn no, nhớ uống nhiều nước ấm và nghỉ ngơi đầy đủ, nếu mai còn sốt thì quay lại khám ngay nhé.';
+    useSystemStore.getState().addHistoryEntry('other', longPartnerMsg);
+
+    const { unmount: unmountCard } = await render(
+      <ThemeProvider>
+        <ConversationHistoryCard />
+      </ThemeProvider>
+    );
+
+    // 1. Long message shows 1-tap expand pill and opens full-screen LargeTextModal cleanly
+    expect(screen.getByTestId('history-bubble-expand-0')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('history-bubble-expand-0'));
+    expect(screen.getByTestId('large-text-presenter-modal')).toBeTruthy();
+    expect(screen.getByTestId('presenter-text')).toHaveTextContent(longPartnerMsg);
+    await fireEvent.press(screen.getByTestId('presenter-close-btn'));
+    await unmountCard();
+
+    // 2. CommunicateTab uses unmistakable mic icon inside Người kia nói tile
+    const { unmount: unmountComm } = await render(
+      <ThemeProvider>
+        <CommunicateTab />
+      </ThemeProvider>
+    );
+    expect(screen.getAllByTestId('icon-mic').length).toBeGreaterThanOrEqual(2);
+    await unmountComm();
+
+    // 3. Full-screen TypeSpeechSheet supports long explanations (>200 chars) without truncation
+    const longSelfMsg =
+      'Xin chào bác sĩ, tôi bị đau đầu và chóng mặt từ chiều hôm qua. Tôi bị dị ứng kháng sinh penicillin nên nhờ bác sĩ kê loại thuốc khác an toàn hơn giúp tôi. Tôi có mang theo bảo hiểm y tế đầy đủ ở đây rồi ạ.';
+    const onTypeSubmit = jest.fn();
+    const { unmount: unmountType } = await render(
+      <ThemeProvider>
+        <TypeSpeechSheet visible onClose={() => {}} onSubmit={onTypeSubmit} />
+      </ThemeProvider>
+    );
+    await fireEvent.changeText(screen.getByTestId('type-speech-input'), longSelfMsg);
+    await fireEvent.press(screen.getByTestId('type-sheet-submit-btn'));
+    expect(onTypeSubmit).toHaveBeenCalledWith(longSelfMsg);
+    await unmountType();
+
+    // 4. DictionaryTab provides human-friendly labels & 1-tap Camera / Video quick filters
+    const { unmount: unmountDict } = await render(
+      <ThemeProvider>
+        <DictionaryTab />
+      </ThemeProvider>
+    );
+    expect(screen.getByTestId('dict-filter-video')).toBeTruthy();
+    expect(screen.getByTestId('dict-filter-camera')).toBeTruthy();
+    expect(screen.queryByText('Bộ 55 từ Nam')).toBeNull();
+
+    await fireEvent.press(screen.getByTestId('dict-filter-camera'));
+    expect(screen.queryByText('NGUYÊN MẪU THAM CHIẾU (55 TỪ)')).toBeNull();
+    expect(screen.getByTestId('dict-status-xin_chao')).toBeTruthy();
+
+    await fireEvent.press(screen.getByTestId('dict-group-all'));
+    expect(screen.getByText('NGUYÊN MẪU THAM CHIẾU (55 TỪ)')).toBeTruthy();
+    await unmountDict();
+  });
+
+  test('Edge-case guards: empty submit never kicks user out, and max font x2.1 + highContrast renders full-screen sheets cleanly', async () => {
+    useSystemStore.setState({ fontLevel: 'max', highContrast: true });
+    const onTypeSubmit = jest.fn();
+    const onTypeClose = jest.fn();
+    const onOtherSubmit = jest.fn();
+    const onOtherClose = jest.fn();
+
+    const { unmount } = await render(
+      <ThemeProvider>
+        <TypeSpeechSheet visible onClose={onTypeClose} onSubmit={onTypeSubmit} />
+        <OtherSpeechSheet visible onClose={onOtherClose} onSubmit={onOtherSubmit} />
+      </ThemeProvider>
+    );
+
+    // Pressing disabled submit buttons when empty must NOT trigger submit or close the sheet
+    await fireEvent.press(screen.getByTestId('type-sheet-submit-btn'));
+    await fireEvent.press(screen.getByTestId('other-sheet-submit-btn'));
+    expect(onTypeSubmit).not.toHaveBeenCalled();
+    expect(onTypeClose).not.toHaveBeenCalled();
+    expect(onOtherSubmit).not.toHaveBeenCalled();
+    expect(onOtherClose).not.toHaveBeenCalled();
+
+    await unmount();
+    useSystemStore.setState({ fontLevel: 'medium', highContrast: false });
   });
 });

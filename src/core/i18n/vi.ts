@@ -12,21 +12,21 @@ export const VI_STRINGS = {
   },
   onboarding: {
     stepLabel: 'Bước',
-    step1Title: 'Chào bạn đến với HandTalk',
+    step1Title: 'Chào mừng đến với HandTalk',
     step1Body:
-      'Trò chuyện dễ dàng hơn mỗi ngày ngay trên điện thoại, dùng bình thường cả khi không có mạng.',
+      'Ứng dụng hỗ trợ người câm và khiếm thính giao tiếp 2 chiều mọi lúc, hoạt động cả khi không có mạng.',
     step1Points: [
       {
-        title: 'Dùng cử chỉ hoặc gõ chữ',
-        desc: 'Máy đọc to bằng tiếng Việt hoặc phóng chữ lớn để người đối diện đọc ngay.',
+        title: 'Ra ký hiệu, gõ phím hoặc chạm thẻ',
+        desc: 'Tự đọc ra loa tiếng Việt hoặc phóng chữ lớn 180° để người đối diện đọc rõ ngay.',
       },
       {
-        title: 'Thẻ câu chạm là nói',
-        desc: 'Có sẵn các câu hay dùng khi gọi món, mua sắm, đi lại hay khám bệnh.',
+        title: 'Người đối diện trả lời trong 1 chạm',
+        desc: 'Đưa máy để người nghe chọn nhanh Có/Không hoặc gõ câu trả lời trực tiếp.',
       },
       {
-        title: 'Riêng tư trên máy của bạn',
-        desc: 'Không lưu video, không gửi hình ảnh hay tin nhắn ra ngoài.',
+        title: 'Khẩn cấp SOS & Riêng tư tuyệt đối',
+        desc: 'Giữ nút SOS 1,5 giây để kêu cứu khi cần. Không lưu video và không gửi hình ảnh đi đâu.',
       },
     ],
     step2Title: 'Cho phép dùng Camera',
@@ -124,7 +124,7 @@ export const VI_STRINGS = {
     actionSubtitles: {
       mySign: 'Đưa tay trước camera để nói',
       typeText: 'Gõ chữ để đọc hoặc phóng to',
-      otherSpeaks: 'Đưa máy cho người đối diện gõ',
+      otherSpeaks: 'Bật micro để nói hoặc gõ trả lời',
     },
     typeSheetTitle: 'Nhập câu muốn nói',
     typePlaceholder: 'Bạn muốn nói gì?',
@@ -132,14 +132,14 @@ export const VI_STRINGS = {
     closeButton: 'Đóng',
     otherSpeakTitle: 'Người đối diện trả lời',
     otherSpeakOfflineHint:
-      'Bản này chưa tự nghe giọng nói. Bạn đưa máy để người đối diện gõ câu trả lời nhé.',
-    otherReplyPlaceholder: 'Mời bạn gõ câu trả lời ở đây...',
+      'Cần mạng hoặc gói giọng tiếng Việt ngoại tuyến trên máy để nghe. Khi không nghe được, bạn vẫn gõ chữ bình thường.',
+    otherReplyPlaceholder: 'Bấm nút micro để nói, hoặc gõ câu trả lời tại đây...',
     otherReplySubmit: 'Gửi vào hội thoại',
   },
   cards: {
     allFilter: 'Tất cả',
     mineFilter: 'Của tôi',
-    topics: ['Ăn uống', 'Mua bán', 'Đi lại', 'Y tế'] as const,
+    topics: ['Chào hỏi', 'Ăn uống', 'Mua bán', 'Đi lại', 'Y tế', 'Công việc', 'Khẩn cấp', 'Khác'] as const,
     topicLabel: 'Chủ đề',
     searchPlaceholder: 'Tìm câu nói...',
     createButton: 'Tạo thẻ mới',
@@ -157,7 +157,7 @@ export const VI_STRINGS = {
   dictionary: {
     title: 'Từ điển ký hiệu (Nguyên mẫu tham chiếu)',
     sectionTitle: 'NGUYÊN MẪU THAM CHIẾU',
-    searchPlaceholder: 'Tìm từ trong 20 ký hiệu...',
+    searchPlaceholder: 'Tìm từ trong 55 ký hiệu Miền Nam...',
     practiceButton: 'Tập thử với camera',
     stopPracticeButton: 'Dừng tập thử',
     speakWordButton: 'Nghe từ',
@@ -182,8 +182,8 @@ export const VI_STRINGS = {
   },
   settings: {
     onboardingReminder:
-      'Bạn chưa hoàn tất thiết lập lần đầu. Mở lại để bật Camera và kiểm tra giọng đọc nhé.',
-    openOnboardingButton: 'Mở lại thiết lập ban đầu',
+      'Bạn đã bỏ qua hướng dẫn lần đầu. Mở lại để bật Camera, chọn cỡ chữ và thử giọng đọc nhé.',
+    openOnboardingButton: 'Xem lại hướng dẫn người mới',
     fontScaleTitle: 'Cỡ chữ',
     fontLabels: {
       small: 'Nhỏ (x1)',
@@ -213,7 +213,7 @@ export const VI_STRINGS = {
     accountOfflineBadge: 'Trên máy',
     privacyTitle: 'Quyền riêng tư & Thiết bị',
     cameraPermLabel: 'Camera (đọc cử chỉ tay)',
-    micPermLabel: 'Micro (dành cho tính năng nghe sau này)',
+    micPermLabel: 'Micro (nghe người đối diện nói thành chữ)',
     permGranted: 'Đã bật',
     permDenied: 'Chưa bật',
     permBlocked: 'Đang tắt trong Cài đặt',

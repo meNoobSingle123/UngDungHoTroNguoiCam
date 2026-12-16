@@ -4,7 +4,10 @@ import {
   CardStore,
   type CardFilterScope,
   type CardRecord,
+  type CardSyncTransport,
   type DefaultCardSeed,
+  type LogoutSyncChoice,
+  type UndoDeleteInfo,
 } from '../../features/cards/cardStore.ts';
 import {
   registerHistoryPersistListener,
@@ -14,11 +17,25 @@ import {
   type PersistedSettingsSnapshot,
 } from '../store/systemStatus.ts';
 
+const UI_UNDO_WINDOW_MS = 6000;
+const STARTER_CARD_SEED_KEY = 'starter_personal_card_seeded_v1';
+const STARTER_PERSONAL_CARD: CardRecord = {
+  id: '00000000-0000-4000-8000-000000000001',
+  content: 'Tôi là người khiếm thính, xin vui lòng nói chậm hoặc gõ giúp tôi.',
+  topic: 'Chào hỏi',
+  pinned: false,
+  updatedAt: '2026-01-01T00:00:00.000Z',
+  deleted: false,
+  isDefault: false,
+};
+
 const defaultCards = defaultCardsJson as DefaultCardSeed[];
 const cardStoreInstance = new CardStore({
   defaultCards,
   syncEnabled: false,
 });
+// Seed 1 editable/deletable starter card for brand-new users (overridden by SQLite hydrate if already deleted).
+cardStoreInstance.hydratePersonalCards([STARTER_PERSONAL_CARD]);
 
 interface SqliteDbLike {
   execAsync(sql: string): Promise<void>;
@@ -115,6 +132,12 @@ async function persistHistoryEntry(entry: ConversationEntry): Promise<void> {
   ).then(() => undefined);
 }
 
+async function removeHistoryEntryDb(id: string): Promise<void> {
+  await enqueueSqliteWrite((db) =>
+    db.runAsync('DELETE FROM conversation_history WHERE id = ?;', id)
+  ).then(() => undefined);
+}
+
 async function clearHistoryDb(): Promise<void> {
   await enqueueSqliteWrite((db) =>
     db.runAsync('DELETE FROM conversation_history;')
@@ -124,6 +147,9 @@ async function clearHistoryDb(): Promise<void> {
 registerHistoryPersistListener({
   onAdd: (entry) => {
     persistHistoryEntry(entry).catch(() => {});
+  },
+  onRemove: (id) => {
+    removeHistoryEntryDb(id).catch(() => {});
   },
   onClear: () => {
     clearHistoryDb().catch(() => {});
@@ -135,6 +161,7 @@ export interface CardsUiState {
   pinnedCards: CardRecord[];
   lastError: string | null;
   undoAvailableUntilMs: number | null;
+  undoInfo: UndoDeleteInfo | null;
   isHydrating: boolean;
   hasHydrated: boolean;
   isSyncing: boolean;
@@ -146,12 +173,25 @@ export interface CardsUiState {
     lastSyncAtMs?: number | null;
     syncError?: string | null;
   }) => void;
+  setCloudSyncEnabled: (enabled: boolean) => void;
+  getPendingOutboxCount: () => number;
+  syncCardsWithServer: (
+    transport: CardSyncTransport,
+    options?: { includeExistingLocalCards?: boolean }
+  ) => Promise<void>;
+  applyLogoutSyncChoice: (
+    choice: LogoutSyncChoice,
+    transport?: CardSyncTransport
+  ) => Promise<void>;
+  persistMergedHistory: (entries: ConversationEntry[]) => Promise<void>;
   listCards: (filter?: { scope?: CardFilterScope; topic?: string; query?: string }) => CardRecord[];
   getPinnedCards: () => CardRecord[];
   createCard: (input: { content: string; topic?: string; pinned?: boolean }) => void;
   editCard: (id: string, patch: { content?: string; topic?: string; pinned?: boolean }) => void;
   deleteCard: (id: string) => void;
+  deleteCards: (ids: readonly string[]) => void;
   undoDelete: () => void;
+  dismissUndo: () => void;
   togglePin: (id: string) => void;
   clearError: () => void;
 }
@@ -161,6 +201,7 @@ export const useCardsStore = create<CardsUiState>((set, get) => ({
   pinnedCards: cardStoreInstance.getPinnedCards(),
   lastError: null,
   undoAvailableUntilMs: null,
+  undoInfo: null,
   isHydrating: false,
   hasHydrated: false,
   isSyncing: false,
@@ -173,6 +214,72 @@ export const useCardsStore = create<CardsUiState>((set, get) => ({
       lastSyncAtMs: patch.lastSyncAtMs !== undefined ? patch.lastSyncAtMs : s.lastSyncAtMs,
       syncError: patch.syncError !== undefined ? patch.syncError : s.syncError,
     })),
+
+  setCloudSyncEnabled: (enabled) => {
+    cardStoreInstance.setSyncEnabled(enabled);
+    if (!enabled) {
+      cardStoreInstance.resetSyncCursor();
+    }
+  },
+
+  getPendingOutboxCount: () => cardStoreInstance.getPendingOutboxCount(),
+
+  syncCardsWithServer: async (transport, options) => {
+    set({ isSyncing: true, syncError: null });
+    try {
+      cardStoreInstance.setSyncEnabled(true);
+      if (options?.includeExistingLocalCards) {
+        cardStoreInstance.enqueueAllPersonalCardsForSync();
+      }
+      await cardStoreInstance.syncWithServer(transport);
+      const personalCards = cardStoreInstance.getAllPersonalCards();
+      for (const rec of personalCards) {
+        await persistCardRecord(rec);
+      }
+      set((s) => ({
+        revision: s.revision + 1,
+        pinnedCards: cardStoreInstance.getPinnedCards(),
+        isSyncing: false,
+        lastSyncAtMs: Date.now(),
+        syncError: null,
+      }));
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Đồng bộ thẻ chưa thành công.';
+      set({ isSyncing: false, syncError: msg });
+      throw err;
+    }
+  },
+
+  applyLogoutSyncChoice: async (choice, transport) => {
+    await cardStoreInstance.handleLogout(choice, transport);
+    if (choice === 'discard_unsynced') {
+      await enqueueSqliteWrite((db) => db.runAsync('DELETE FROM cards;'));
+    }
+    cardStoreInstance.setSyncEnabled(false);
+    cardStoreInstance.resetSyncCursor();
+    set((s) => ({
+      revision: s.revision + 1,
+      pinnedCards: cardStoreInstance.getPinnedCards(),
+      isSyncing: false,
+      syncError: null,
+    }));
+  },
+
+  persistMergedHistory: async (entries) => {
+    useSystemStore.getState().replaceHistoryEntries(entries);
+    await enqueueSqliteWrite(async (db) => {
+      await db.runAsync('DELETE FROM conversation_history;');
+      for (const entry of entries) {
+        await db.runAsync(
+          'INSERT OR REPLACE INTO conversation_history (id, speaker, text, t_ms) VALUES (?, ?, ?, ?);',
+          entry.id,
+          entry.speaker,
+          entry.text,
+          entry.tMs
+        );
+      }
+    });
+  },
 
   hydrateSqlite: async () => {
     if (inFlightHydrate) return inFlightHydrate;
@@ -195,6 +302,11 @@ export const useCardsStore = create<CardsUiState>((set, get) => ({
           deleted: number;
         }>('SELECT id, content, topic, icon, pinned, updated_at, deleted FROM cards;');
 
+        const prefRows = await db.getAllAsync<{ key: string; value: string }>(
+          'SELECT key, value FROM app_settings;'
+        );
+        const alreadySeededStarter = prefRows.some((r) => r.key === STARTER_CARD_SEED_KEY);
+
         if (cardRows.length > 0) {
           cardStoreInstance.hydratePersonalCards(
             cardRows.map((row) => ({
@@ -208,15 +320,31 @@ export const useCardsStore = create<CardsUiState>((set, get) => ({
               isDefault: false,
             }))
           );
+          if (!alreadySeededStarter) {
+            await persistCardRecord(STARTER_PERSONAL_CARD);
+            await enqueueSqliteWrite((d) =>
+              d.runAsync(
+                'INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?);',
+                STARTER_CARD_SEED_KEY,
+                '1'
+              )
+            );
+          }
           set((s) => ({
             revision: s.revision + 1,
             pinnedCards: cardStoreInstance.getPinnedCards(),
           }));
+        } else if (!alreadySeededStarter) {
+          await persistCardRecord(STARTER_PERSONAL_CARD);
+          await enqueueSqliteWrite((d) =>
+            d.runAsync(
+              'INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?);',
+              STARTER_CARD_SEED_KEY,
+              '1'
+            )
+          );
         }
 
-        const prefRows = await db.getAllAsync<{ key: string; value: string }>(
-          'SELECT key, value FROM app_settings;'
-        );
         const pref = prefRows.find((r) => r.key === 'preferences');
         if (pref) {
           const parsed = JSON.parse(pref.value) as PersistedSettingsSnapshot;
@@ -288,14 +416,23 @@ export const useCardsStore = create<CardsUiState>((set, get) => ({
   },
 
   deleteCard: (id) => {
+    get().deleteCards([id]);
+  },
+
+  deleteCards: (ids) => {
     try {
-      const deleted = cardStoreInstance.deleteCard(id);
-      persistCardRecord(deleted).catch(() => {});
+      const now = Date.now();
+      const deletedList = cardStoreInstance.deleteCards(ids, now, UI_UNDO_WINDOW_MS);
+      for (const rec of deletedList) {
+        persistCardRecord(rec).catch(() => {});
+      }
+      const nextUndo = cardStoreInstance.getPendingUndoInfo(now);
       set((s) => ({
         revision: s.revision + 1,
         pinnedCards: cardStoreInstance.getPinnedCards(),
         lastError: null,
-        undoAvailableUntilMs: Date.now() + 5000,
+        undoAvailableUntilMs: nextUndo?.expiresAtMs ?? null,
+        undoInfo: nextUndo,
       }));
     } catch (err) {
       set({ lastError: err instanceof Error ? err.message : String(err) });
@@ -303,22 +440,31 @@ export const useCardsStore = create<CardsUiState>((set, get) => ({
   },
 
   undoDelete: () => {
-    const restored = cardStoreInstance.undoDelete();
-    if (restored) {
-      persistCardRecord(restored).catch(() => {});
+    const now = Date.now();
+    const restoredList = cardStoreInstance.undoLastDeleteBatch(now);
+    for (const rec of restoredList) {
+      persistCardRecord(rec).catch(() => {});
     }
+    const nextUndo = cardStoreInstance.getPendingUndoInfo(now);
     set((s) => ({
-      revision: restored ? s.revision + 1 : s.revision,
-      pinnedCards: restored ? cardStoreInstance.getPinnedCards() : s.pinnedCards,
-      undoAvailableUntilMs: null,
+      revision: restoredList.length > 0 ? s.revision + 1 : s.revision,
+      pinnedCards: restoredList.length > 0 ? cardStoreInstance.getPinnedCards() : s.pinnedCards,
+      undoAvailableUntilMs: nextUndo?.expiresAtMs ?? null,
+      undoInfo: nextUndo,
     }));
+  },
+
+  dismissUndo: () => {
+    cardStoreInstance.clearUndoStack();
+    set({
+      undoAvailableUntilMs: null,
+      undoInfo: null,
+    });
   },
 
   togglePin: (id) => {
     try {
-      const current = cardStoreInstance.listVisibleCards().find((c) => c.id === id);
-      if (!current || current.isDefault) return;
-      const updated = cardStoreInstance.editCard(id, { pinned: !current.pinned });
+      const updated = cardStoreInstance.togglePin(id);
       persistCardRecord(updated).catch(() => {});
       set((s) => ({
         revision: s.revision + 1,

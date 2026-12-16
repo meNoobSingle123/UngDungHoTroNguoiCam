@@ -22,8 +22,18 @@ public class MeController {
 
   @GetMapping
   public ProfileResponse getMe(@AuthenticationPrincipal Jwt jwt) {
-    UserEntity user = userService.getOrCreateByFirebaseUid(jwt.getSubject());
-    return new ProfileResponse(user.getId(), user.getCreatedAt());
+    UserEntity user = userService.syncProfileFromJwt(jwt);
+    if (user == null) {
+      user = userService.getOrCreateByFirebaseUid(jwt.getSubject());
+    }
+    return new ProfileResponse(
+        user.getId(),
+        user.getEmail(),
+        user.getDisplayName(),
+        user.getAuthProvider(),
+        user.getCreatedAt(),
+        user.getLastSeenAt()
+    );
   }
 
   @DeleteMapping
@@ -32,6 +42,13 @@ public class MeController {
     return ResponseEntity.noContent().build();
   }
 
-  public record ProfileResponse(UUID id, Instant createdAt) {}
+  public record ProfileResponse(
+      UUID id,
+      String email,
+      String displayName,
+      String authProvider,
+      Instant createdAt,
+      Instant lastSeenAt
+  ) {}
 }
 

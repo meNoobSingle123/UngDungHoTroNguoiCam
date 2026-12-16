@@ -80,6 +80,56 @@ paths:
       responses:
         '200':
           description: OK
+  /v1/history:
+    get:
+      operationId: listHistory
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 200
+            maximum: 200
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HistoryListResponse'
+    delete:
+      operationId: clearHistory
+      responses:
+        '204':
+          description: Đã xóa toàn bộ lịch sử hội thoại trên máy chủ
+  /v1/history/sync:
+    post:
+      operationId: syncHistory
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HistorySyncRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HistoryListResponse'
+  /v1/history/{entryId}:
+    delete:
+      operationId: deleteHistoryEntry
+      parameters:
+        - name: entryId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: Đã xóa một mục lịch sử hội thoại
   /v1/library/packs:
     get:
       operationId: listPacks
@@ -120,7 +170,16 @@ components:
         id:
           type: string
           format: uuid
+        email:
+          type: string
+        displayName:
+          type: string
+        authProvider:
+          type: string
         createdAt:
+          type: string
+          format: date-time
+        lastSeenAt:
           type: string
           format: date-time
     Card:
@@ -208,6 +267,47 @@ components:
         dominantHand:
           type: string
           enum: [left, right]
+        voiceGender:
+          type: string
+          enum: [female, male]
+        emergencyInfo:
+          type: string
+          maxLength: 500
+        syncHistoryEnabled:
+          type: boolean
+    HistoryItem:
+      type: object
+      required: [id, speaker, text, createdAt]
+      properties:
+        id:
+          type: string
+          maxLength: 120
+        speaker:
+          type: string
+          enum: [me, other]
+        text:
+          type: string
+          maxLength: 500
+        createdAt:
+          type: string
+          format: date-time
+    HistorySyncRequest:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          maxItems: 200
+          items:
+            $ref: '#/components/schemas/HistoryItem'
+    HistoryListResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/HistoryItem'
     PackSummary:
       type: object
       required: [id, version, wordCount, url, sha256]

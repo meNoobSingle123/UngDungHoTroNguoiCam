@@ -29,7 +29,45 @@ export const WORD_LABELS: Record<WordId, WordLabelInfo> = {
   benh_vien: { id: 'benh_vien', vi: 'Bệnh viện', group: 'y_te' },
 };
 
-export function getWordDisplayText(word: WordId): string {
-  return WORD_LABELS[word]?.vi ?? word;
+export const EXTENDED_SOUTH_WORD_LABELS: Record<string, string> = {
+  dong_y: 'Đồng ý',
+  tu_choi: 'Từ chối',
+  dung: 'Đúng',
+  sai: 'Sai',
+  nghe: 'Nghe',
+  noi: 'Nói',
+  noi_chuyen: 'Nói chuyện',
+  chu_y: 'Chú ý',
+  tiep_tuc: 'Tiếp tục',
+  bo: 'Bố',
+  me: 'Mẹ',
+  anh: 'Anh',
+  chi: 'Chị',
+  em: 'Em',
+  co_chu: 'Cô chú',
+  kham_benh: 'Khám bệnh',
+  met: 'Mệt',
+  nghi_ngoi: 'Nghỉ ngơi',
+  ngu: 'Ngủ',
+  thuc_day: 'Thức dậy',
+  rua_tay: 'Rửa tay',
+  lam_viec: 'Làm việc',
+  xem: 'Xem',
+  truong_hoc: 'Trường học',
+  nha_hang: 'Nhà hàng',
+  nha_tro: 'Nhà trọ',
+  taxi: 'Taxi',
+  o_to: 'Ô tô',
+  xa: 'Xa',
+  thich: 'Thích',
+  ghet: 'Ghét',
+  khoc: 'Khóc',
+  bay_gio: 'Bây giờ',
+  nhanh: 'Nhanh',
+  dien_thoai: 'Điện thoại',
+};
+
+export function getWordDisplayText(word: WordId | string): string {
+  return WORD_LABELS[word as WordId]?.vi ?? EXTENDED_SOUTH_WORD_LABELS[word] ?? word;
 }
 

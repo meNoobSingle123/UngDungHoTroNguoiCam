@@ -234,3 +234,108 @@ export const WORD_DETAILS_MAP: Record<WordId, WordDetailInfo> = {
     notes: 'Nguyên mẫu tham chiếu từ vsl-v2 (97 clip), đang đối chiếu Sổ nguồn QIPEDC Miền Nam.',
   },
 };
+
+export interface DictionaryCatalogEntry {
+  id: string;
+  vi: string;
+  group: string;
+  handshape: string;
+  location: string;
+  movement: string;
+  facial: string;
+  exampleSentence: string;
+  notes: string;
+  isCoreContractWord: boolean;
+}
+
+export const DICTIONARY_GROUP_LABELS: Record<string, string> = {
+  chao_hoi: 'Chào hỏi',
+  giao_tiep: 'Giao tiếp',
+  co_ban: 'Cơ bản',
+  gia_dinh: 'Gia đình',
+  an_uong: 'Ăn uống',
+  mua_ban: 'Mua bán',
+  y_te: 'Y tế & Sinh hoạt',
+  di_lai: 'Đi lại & Địa điểm',
+  cam_xuc: 'Cảm xúc & Thời gian',
+};
+
+function makeSouthVslEntry(
+  id: string,
+  vi: string,
+  group: string,
+  exampleSentence: string,
+  clipCount: number
+): DictionaryCatalogEntry {
+  return {
+    id,
+    vi,
+    group,
+    handshape: 'Theo video mẫu VSL400 Miền Nam (đang đối chiếu Sổ nguồn mô tả chi tiết).',
+    location: 'Khoảng không gian ký hiệu tự nhiên trước cơ thể (theo video mẫu VSL400).',
+    movement: 'Xem video mẫu (tốc độ 1x hoặc chậm 0.5x) để tập đúng nhịp chuyển động tay.',
+    facial: `Ánh mắt tự nhiên, kết hợp khẩu hình rõ chữ "${vi}".`,
+    exampleSentence,
+    notes: `Thuộc bộ 55 từ thuần Miền Nam (VSL400 Lâm Đồng - TP.HCM, ${clipCount} clip huấn luyện). Video mẫu tự động bật khi nạp gói video 55 từ.`,
+    isCoreContractWord: false,
+  };
+}
+
+export const EXTENDED_SOUTH_35_ENTRIES: readonly DictionaryCatalogEntry[] = [
+  // Giao tiếp & Phản hồi (9 từ)
+  makeSouthVslEntry('dong_y', 'Đồng ý', 'giao_tiep', 'Tôi đồng ý với ý kiến của bạn.', 82),
+  makeSouthVslEntry('tu_choi', 'Từ chối', 'giao_tiep', 'Xin lỗi, tôi xin từ chối.', 71),
+  makeSouthVslEntry('dung', 'Đúng', 'giao_tiep', 'Đúng rồi, cảm ơn bạn.', 56),
+  makeSouthVslEntry('sai', 'Sai', 'giao_tiep', 'Chỗ này bị sai rồi.', 57),
+  makeSouthVslEntry('nghe', 'Nghe', 'giao_tiep', 'Tôi là người khiếm thính, không nghe rõ.', 108),
+  makeSouthVslEntry('noi', 'Nói', 'giao_tiep', 'Xin vui lòng nói chậm lại giúp tôi.', 72),
+  makeSouthVslEntry('noi_chuyen', 'Nói chuyện', 'giao_tiep', 'Chúng ta nói chuyện một chút nhé.', 56),
+  makeSouthVslEntry('chu_y', 'Chú ý', 'giao_tiep', 'Xin chú ý phía trước.', 72),
+  makeSouthVslEntry('tiep_tuc', 'Tiếp tục', 'giao_tiep', 'Bạn hãy tiếp tục đi.', 71),
+  // Gia đình & Xưng hô (6 từ)
+  makeSouthVslEntry('bo', 'Bố', 'gia_dinh', 'Bố tôi đang ở nhà.', 73),
+  makeSouthVslEntry('me', 'Mẹ', 'gia_dinh', 'Mẹ ơi, con về rồi.', 57),
+  makeSouthVslEntry('anh', 'Anh', 'gia_dinh', 'Chào anh, anh khỏe không?', 84),
+  makeSouthVslEntry('chi', 'Chị', 'gia_dinh', 'Chị ơi, cho em hỏi đường với.', 81),
+  makeSouthVslEntry('em', 'Em', 'gia_dinh', 'Em cảm ơn rất nhiều.', 84),
+  makeSouthVslEntry('co_chu', 'Cô', 'gia_dinh', 'Chào cô, cho cháu mua nước.', 77),
+  // Y tế & Sinh hoạt (8 từ)
+  makeSouthVslEntry('kham_benh', 'Khám bệnh', 'y_te', 'Tôi cần đi khám bệnh hôm nay.', 54),
+  makeSouthVslEntry('met', 'Mệt', 'y_te', 'Tôi hơi mệt, cần nghỉ một chút.', 56),
+  makeSouthVslEntry('nghi_ngoi', 'Nghỉ ngơi', 'y_te', 'Bạn hãy nghỉ ngơi cho khỏe.', 87),
+  makeSouthVslEntry('ngu', 'Ngủ', 'y_te', 'Chúc bạn ngủ ngon.', 58),
+  makeSouthVslEntry('thuc_day', 'Thức dậy', 'y_te', 'Sáng nay tôi thức dậy sớm.', 108),
+  makeSouthVslEntry('rua_tay', 'Rửa tay', 'y_te', 'Tôi muốn đi rửa tay.', 81),
+  makeSouthVslEntry('lam_viec', 'Làm việc', 'y_te', 'Hôm nay tôi đi làm việc.', 79),
+  makeSouthVslEntry('xem', 'Xem', 'y_te', 'Cho tôi xem thực đơn được không?', 70),
+  // Địa điểm & Di chuyển (6 từ)
+  makeSouthVslEntry('truong_hoc', 'Trường học', 'di_lai', 'Tôi đang đi tới trường học.', 96),
+  makeSouthVslEntry('nha_hang', 'Nhà hàng', 'di_lai', 'Nhà hàng ở gần đây không?', 64),
+  makeSouthVslEntry('nha_tro', 'Nhà trọ', 'di_lai', 'Tôi đang về nhà trọ.', 64),
+  makeSouthVslEntry('taxi', 'Taxi', 'di_lai', 'Xin gọi giúp tôi một chiếc taxi.', 74),
+  makeSouthVslEntry('o_to', 'Ô tô', 'di_lai', 'Tôi đi bằng ô tô.', 74),
+  makeSouthVslEntry('xa', 'Xa', 'di_lai', 'Chỗ đó có xa không?', 92),
+  // Cảm xúc, Trạng thái & Thời gian (6 từ)
+  makeSouthVslEntry('thich', 'Thích', 'cam_xuc', 'Tôi rất thích món này.', 81),
+  makeSouthVslEntry('ghet', 'Ghét', 'cam_xuc', 'Tôi không thích điều đó.', 70),
+  makeSouthVslEntry('khoc', 'Khóc', 'cam_xuc', 'Đừng khóc nữa, có tôi ở đây.', 86),
+  makeSouthVslEntry('bay_gio', 'Bây giờ', 'cam_xuc', 'Bây giờ mấy giờ rồi?', 74),
+  makeSouthVslEntry('nhanh', 'Nhanh', 'cam_xuc', 'Xin đi nhanh một chút giúp tôi.', 64),
+  makeSouthVslEntry('dien_thoai', 'Điện thoại', 'cam_xuc', 'Cho tôi mượn điện thoại một chút.', 57),
+];
+
+export const DICTIONARY_CATALOG: readonly DictionaryCatalogEntry[] = [
+  ...Object.values(WORD_DETAILS_MAP).map((w) => ({
+    ...w,
+    isCoreContractWord: true,
+  })),
+  ...EXTENDED_SOUTH_35_ENTRIES,
+];
+
+const DICTIONARY_CATALOG_BY_ID: Record<string, DictionaryCatalogEntry> = Object.fromEntries(
+  DICTIONARY_CATALOG.map((item) => [item.id, item])
+);
+
+export function getDictionaryWordDetail(wordId: string): DictionaryCatalogEntry | undefined {
+  return DICTIONARY_CATALOG_BY_ID[wordId];
+}

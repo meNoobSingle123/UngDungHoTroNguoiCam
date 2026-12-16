@@ -1,5 +1,5 @@
 {
-  "version": "1.0.0-hcm-v1",
+  "version": "2.0.0-south55-v1",
   "preprocessVersion": "vsl-hcm-262-v1",
   "windowMs": 1000,
   "steps": 30,
@@ -22,7 +22,7 @@
     {
       "id": "xin_loi",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 0.9286
     },
     {
       "id": "toi",
@@ -37,12 +37,12 @@
     {
       "id": "co",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 0.9167
     },
     {
       "id": "khong_can",
-      "enabled": false,
-      "valAcc": 0.8333
+      "enabled": true,
+      "valAcc": 0.9167
     },
     {
       "id": "muon",
@@ -52,7 +52,7 @@
     {
       "id": "an",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 0.9375
     },
     {
       "id": "uong",
@@ -61,8 +61,8 @@
     },
     {
       "id": "nuoc",
-      "enabled": false,
-      "valAcc": 0.8333
+      "enabled": true,
+      "valAcc": 0.9167
     },
     {
       "id": "mua",
@@ -72,12 +72,12 @@
     {
       "id": "can",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 0.9167
     },
     {
       "id": "pho",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 0.9091
     },
     {
       "id": "dau",
@@ -96,18 +96,193 @@
     },
     {
       "id": "di",
-      "enabled": true,
-      "valAcc": 0.9412
+      "enabled": false,
+      "valAcc": 0.8824
     },
     {
       "id": "nha",
       "enabled": true,
-      "valAcc": 0.9474
+      "valAcc": 1.0
     },
     {
       "id": "benh_vien",
+      "enabled": true,
+      "valAcc": 0.9474
+    },
+    {
+      "id": "dong_y",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "tu_choi",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "dung",
+      "enabled": true,
+      "valAcc": 0.9091
+    },
+    {
+      "id": "sai",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "nghe",
+      "enabled": true,
+      "valAcc": 0.95
+    },
+    {
+      "id": "noi",
       "enabled": false,
-      "valAcc": 0.8947
+      "valAcc": 0.8462
+    },
+    {
+      "id": "noi_chuyen",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "chu_y",
+      "enabled": false,
+      "valAcc": 0.7143
+    },
+    {
+      "id": "tiep_tuc",
+      "enabled": false,
+      "valAcc": 0.8571
+    },
+    {
+      "id": "bo",
+      "enabled": false,
+      "valAcc": 0.8
+    },
+    {
+      "id": "me",
+      "enabled": true,
+      "valAcc": 0.9091
+    },
+    {
+      "id": "anh",
+      "enabled": false,
+      "valAcc": 0.7647
+    },
+    {
+      "id": "chi",
+      "enabled": false,
+      "valAcc": 0.6875
+    },
+    {
+      "id": "em",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "co_chu",
+      "enabled": false,
+      "valAcc": 0.7857
+    },
+    {
+      "id": "kham_benh",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "met",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "nghi_ngoi",
+      "enabled": false,
+      "valAcc": 0.8824
+    },
+    {
+      "id": "ngu",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "thuc_day",
+      "enabled": true,
+      "valAcc": 0.9
+    },
+    {
+      "id": "rua_tay",
+      "enabled": true,
+      "valAcc": 0.9375
+    },
+    {
+      "id": "lam_viec",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "xem",
+      "enabled": false,
+      "valAcc": 0.7857
+    },
+    {
+      "id": "truong_hoc",
+      "enabled": false,
+      "valAcc": 0.8824
+    },
+    {
+      "id": "nha_hang",
+      "enabled": false,
+      "valAcc": 0.8333
+    },
+    {
+      "id": "nha_tro",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "taxi",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "o_to",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "xa",
+      "enabled": true,
+      "valAcc": 0.9444
+    },
+    {
+      "id": "thich",
+      "enabled": false,
+      "valAcc": 0.875
+    },
+    {
+      "id": "ghet",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "khoc",
+      "enabled": false,
+      "valAcc": 0.875
+    },
+    {
+      "id": "bay_gio",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "nhanh",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "dien_thoai",
+      "enabled": true,
+      "valAcc": 0.9
     }
   ]
 }

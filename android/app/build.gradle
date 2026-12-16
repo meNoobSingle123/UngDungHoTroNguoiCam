@@ -129,7 +129,7 @@ android {
     }
     androidResources {
         ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:!CVS:!thumbs.db:!picasa.ini:!*~'
-        noCompress += ["tflite", "task"]
+        noCompress += ["tflite", "task", "mp4"]
     }
 }
 
@@ -191,4 +191,9 @@ dependencies {
     // MediaPipe Tasks Vision (0.10.x đồng bộ pipeline Kaggle) & Google AI Edge LiteRT
     implementation("com.google.mediapipe:tasks-vision:0.10.35")
     implementation("com.google.ai.edge.litert:litert:1.4.2")
+
+    // Android Credential Manager + Google Identity Services (Google OAuth 1 chạm)
+    implementation("androidx.credentials:credentials:1.5.0")
+    implementation("androidx.credentials:credentials-play-services-auth:1.5.0")
+    implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
 }

@@ -92,6 +92,58 @@ describe('U-05 Cards store, default seeds, 5s undo, pin <= 8', () => {
       }
     }
   });
+
+  it('allows pinning and restoring default cards up to 8 while keeping default content immutable', () => {
+    const store = new CardStore({ defaultCards, syncEnabled: false });
+    const firstDefault = defaultCards[0];
+    const pinned = store.togglePin(firstDefault.id);
+    assert.equal(pinned.pinned, true);
+    assert.equal(pinned.isDefault, true);
+    assert.equal(store.getPinnedCards().some((c) => c.id === firstDefault.id), true);
+
+    // Hydrating persisted pinned state restores default pin without altering default content
+    const restoredStore = new CardStore({ defaultCards, syncEnabled: false });
+    restoredStore.hydratePersonalCards([{ ...pinned, content: 'Tampered content' }]);
+    const restoredDefault = restoredStore.getPinnedCards().find((c) => c.id === firstDefault.id);
+    assert.ok(restoredDefault);
+    assert.equal(restoredDefault.content, firstDefault.content);
+    assert.equal(restoredDefault.pinned, true);
+  });
+
+  it('supports LIFO sequential single-card undo AND atomic multi-card batch undo with auto-expiry', () => {
+    const store = new CardStore({ defaultCards, syncEnabled: false });
+    const c1 = store.createCard({ content: 'Thẻ 1' }, 1000);
+    const c2 = store.createCard({ content: 'Thẻ 2' }, 1001);
+    const c3 = store.createCard({ content: 'Thẻ 3' }, 1002);
+
+    // Case 1: Delete one-by-one (c1 then c2) -> LIFO undo restores c2 first, then c1!
+    store.deleteCard(c1.id, 2000, 6000);
+    store.deleteCard(c2.id, 2500, 6000);
+    assert.equal(store.listVisibleCards({ scope: 'mine' }).length, 1);
+    assert.equal(store.getPendingUndoInfo(2600)?.remainingBatches, 2);
+
+    const firstRestored = store.undoLastDeleteBatch(3000);
+    assert.equal(firstRestored.map((c) => c.id).join(','), c2.id);
+    assert.equal(store.getPendingUndoInfo(3000)?.remainingBatches, 1);
+
+    const secondRestored = store.undoLastDeleteBatch(3100);
+    assert.equal(secondRestored.map((c) => c.id).join(','), c1.id);
+    assert.equal(store.listVisibleCards({ scope: 'mine' }).length, 3);
+
+    // Case 2: Delete multiple cards at once -> 1 undo restores ALL 3 cards
+    store.deleteCards([c1.id, c2.id, c3.id], 5000, 6000);
+    assert.equal(store.listVisibleCards({ scope: 'mine' }).length, 0);
+    assert.equal(store.getPendingUndoInfo(5100)?.latestBatchCount, 3);
+
+    const batchRestored = store.undoLastDeleteBatch(6000);
+    assert.equal(batchRestored.length, 3);
+    assert.equal(store.listVisibleCards({ scope: 'mine' }).length, 3);
+
+    // Case 3: Auto-expires cleanly after 6000ms window
+    store.deleteCard(c3.id, 10000, 6000);
+    assert.equal(store.getPendingUndoInfo(16001), null);
+    assert.equal(store.undoLastDeleteBatch(16001).length, 0);
+  });
 });
 
 describe('B-06 Offline outbox push-then-pull sync & 3 logout options', () => {

@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   FlatList,
   Pressable,
@@ -10,28 +10,22 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import type { WordId } from '@sign/recognizer-contract';
-import wordsSpec from '../../docs/spec/words.json';
+import recognizerMeta from '../../recognizer-bundle/meta.json';
 import { VI_STRINGS } from '../../src/core/i18n/vi.ts';
 import { AppText, useAppTheme } from '../../src/core/theme/ThemeProvider.tsx';
 import { TopBar } from '../../src/core/theme/TopBar.tsx';
+import {
+  DICTIONARY_CATALOG,
+  DICTIONARY_GROUP_LABELS,
+  type DictionaryCatalogEntry,
+} from '../../src/features/dictionary/dictionaryDetails.ts';
+import { getAvailableDictionaryVideoIds } from '../../src/features/dictionary/SignVideoPlayer.tsx';
 
-interface SpecWord {
-  id: WordId;
-  vi: string;
-  group: string;
-}
+const ENABLED_WORD_SET = new Set<string>(
+  (recognizerMeta.words ?? []).filter((w) => w.enabled).map((w) => w.id)
+);
 
-const SPEC_WORDS = wordsSpec as SpecWord[];
-
-const GROUP_LABELS: Record<string, string> = {
-  chao_hoi: 'Chào hỏi',
-  co_ban: 'Cơ bản',
-  an_uong: 'Ăn uống',
-  mua_ban: 'Mua bán',
-  y_te: 'Y tế',
-  di_lai: 'Đi lại',
-};
+const GROUP_LABELS = DICTIONARY_GROUP_LABELS;
 
 export default function DictionaryTab(): React.ReactElement {
   const theme = useAppTheme();
@@ -39,12 +33,29 @@ export default function DictionaryTab(): React.ReactElement {
 
   const [query, setQuery] = useState('');
   const [selectedGroup, setSelectedGroup] = useState<string | undefined>(undefined);
+  const [onlyWithVideo, setOnlyWithVideo] = useState(false);
+  const [onlyCameraReady, setOnlyCameraReady] = useState(false);
+  const [videoIds, setVideoIds] = useState<Set<string>>(() => new Set());
   const lastNavAtRef = useRef(0);
+
+  useEffect(() => {
+    let mounted = true;
+    void getAvailableDictionaryVideoIds().then((set) => {
+      if (mounted) {
+        setVideoIds(set);
+      }
+    });
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   const filteredWords = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return SPEC_WORDS.filter((w) => {
+    return DICTIONARY_CATALOG.filter((w) => {
       if (selectedGroup && w.group !== selectedGroup) return false;
+      if (onlyWithVideo && !videoIds.has(w.id)) return false;
+      if (onlyCameraReady && !ENABLED_WORD_SET.has(w.id)) return false;
       if (!q) return true;
       return (
         w.vi.toLowerCase().includes(q) ||
@@ -52,9 +63,9 @@ export default function DictionaryTab(): React.ReactElement {
         (GROUP_LABELS[w.group] || '').toLowerCase().includes(q)
       );
     });
-  }, [query, selectedGroup]);
+  }, [onlyCameraReady, onlyWithVideo, query, selectedGroup, videoIds]);
 
-  const openWordDetail = useCallback((item: SpecWord) => {
+  const openWordDetail = useCallback((item: DictionaryCatalogEntry) => {
     const now = Date.now();
     if (now - lastNavAtRef.current < 450) {
       return;
@@ -67,54 +78,120 @@ export default function DictionaryTab(): React.ReactElement {
   }, []);
 
   const renderWordItem = useCallback(
-    ({ item }: { item: SpecWord }) => (
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`${item.vi}, ${GROUP_LABELS[item.group] || item.group}`}
-        testID={`dict-word-${item.id}`}
-        onPress={() => openWordDetail(item)}
-        style={({ pressed }) => [
-          styles.wordTile,
-          {
-            backgroundColor: highContrast ? theme.colors.surface : '#FFFFFF',
-            borderColor: highContrast ? theme.colors.border : 'rgba(226, 232, 240, 0.85)',
-            opacity: pressed ? 0.88 : 1,
-            transform: [{ scale: pressed ? 0.985 : 1 }],
-          },
-        ]}
-      >
-        <View style={styles.wordTileLeft}>
-          <View
-            style={[
-              styles.wordIconBadge,
-              { backgroundColor: highContrast ? theme.colors.bg : '#EFF6FF' },
-            ]}
-          >
-            <Ionicons name="hand-left-outline" size={20} color={theme.colors.primary} />
-          </View>
-          <View style={styles.wordTitleCol}>
-            <AppText variant="subhead" weight="700" color={theme.colors.text}>
-              {item.vi}
-            </AppText>
+    ({ item }: { item: DictionaryCatalogEntry }) => {
+      const isEnabled = ENABLED_WORD_SET.has(item.id);
+      const hasVideo = videoIds.has(item.id);
+      const statusText = isEnabled
+        ? 'Tập Camera'
+        : item.isCoreContractWord
+          ? 'Thử nghiệm'
+          : 'Xem học';
+      const statusBg = isEnabled
+        ? highContrast
+          ? theme.colors.bg
+          : '#DCFCE7'
+        : item.isCoreContractWord
+          ? highContrast
+            ? theme.colors.bg
+            : '#FEF3C7'
+          : highContrast
+            ? theme.colors.bg
+            : '#F1F5F9';
+      const statusColor = isEnabled
+        ? highContrast
+          ? theme.colors.success
+          : '#166534'
+        : item.isCoreContractWord
+          ? highContrast
+            ? theme.colors.warning
+            : '#92400E'
+          : theme.colors.textMuted;
+
+      return (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`${item.vi}, ${GROUP_LABELS[item.group] || item.group}`}
+          testID={`dict-word-${item.id}`}
+          onPress={() => openWordDetail(item)}
+          style={({ pressed }) => [
+            styles.wordTile,
+            {
+              backgroundColor: highContrast ? theme.colors.surface : '#FFFFFF',
+              borderColor: highContrast ? theme.colors.border : 'rgba(226, 232, 240, 0.85)',
+              opacity: pressed ? 0.88 : 1,
+              transform: [{ scale: pressed ? 0.985 : 1 }],
+            },
+          ]}
+        >
+          <View style={styles.wordTileLeft}>
             <View
               style={[
-                styles.groupBadge,
-                { backgroundColor: highContrast ? theme.colors.bg : '#F1F5F9' },
+                styles.wordIconBadge,
+                { backgroundColor: highContrast ? theme.colors.bg : '#EFF6FF' },
               ]}
             >
-              <AppText variant="caption" weight="500" color={theme.colors.textMuted}>
-                {GROUP_LABELS[item.group] || item.group}
+              <Ionicons
+                name={hasVideo ? 'play-circle-outline' : 'hand-left-outline'}
+                size={21}
+                color={theme.colors.primary}
+              />
+            </View>
+            <View style={styles.wordTitleCol}>
+              <AppText variant="subhead" weight="700" color={theme.colors.text}>
+                {item.vi}
               </AppText>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                <View
+                  style={[
+                    styles.groupBadge,
+                    { backgroundColor: highContrast ? theme.colors.bg : '#F1F5F9' },
+                  ]}
+                >
+                  <AppText variant="caption" weight="500" color={theme.colors.textMuted}>
+                    {GROUP_LABELS[item.group] || item.group}
+                  </AppText>
+                </View>
+                <View
+                  testID={`dict-status-${item.id}`}
+                  style={[styles.groupBadge, { backgroundColor: statusBg }]}
+                >
+                  <AppText variant="caption" weight="600" color={statusColor}>
+                    {statusText}
+                  </AppText>
+                </View>
+                {hasVideo ? (
+                  <View
+                    style={[
+                      styles.groupBadge,
+                      {
+                        backgroundColor: highContrast ? theme.colors.bg : '#F0FDF4',
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: 3,
+                      },
+                    ]}
+                  >
+                    <Ionicons name="videocam" size={11} color={highContrast ? theme.colors.primary : '#15803D'} />
+                    <AppText
+                      variant="caption"
+                      weight="600"
+                      color={highContrast ? theme.colors.primary : '#15803D'}
+                    >
+                      Video
+                    </AppText>
+                  </View>
+                ) : null}
+              </View>
             </View>
           </View>
-        </View>
 
-        <View style={styles.tileRightAction}>
-          <Ionicons name="chevron-forward" size={18} color={theme.colors.textMuted} />
-        </View>
-      </Pressable>
-    ),
-    [highContrast, openWordDetail, theme]
+          <View style={styles.tileRightAction}>
+            <Ionicons name="chevron-forward" size={18} color={theme.colors.textMuted} />
+          </View>
+        </Pressable>
+      );
+    },
+    [highContrast, openWordDetail, theme, videoIds]
   );
 
   return (
@@ -122,30 +199,6 @@ export default function DictionaryTab(): React.ReactElement {
       <TopBar title={VI_STRINGS.tabs.dictionary} />
 
       <View style={styles.body}>
-        {/* Banner thông tin ngắn gọn */}
-        <View
-          style={[
-            styles.noticeBox,
-            {
-              backgroundColor: highContrast ? theme.colors.surface : '#EFF6FF',
-              borderColor: highContrast ? theme.colors.border : '#DBEAFE',
-            },
-          ]}
-        >
-          <Ionicons
-            name="information-circle-outline"
-            size={18}
-            color={theme.colors.primary}
-          />
-          <AppText
-            variant="caption"
-            color={highContrast ? theme.colors.text : theme.colors.textMuted}
-            style={styles.noticeText}
-          >
-            Từ điển nguyên mẫu tham chiếu · Chạm từng từ để xem hướng dẫn chi tiết.
-          </AppText>
-        </View>
-
         {/* Ô tìm kiếm từ vựng */}
         <View
           style={[
@@ -190,16 +243,107 @@ export default function DictionaryTab(): React.ReactElement {
               accessibilityRole="button"
               accessibilityLabel={VI_STRINGS.cards.allFilter}
               testID="dict-group-all"
-              onPress={() => setSelectedGroup(undefined)}
+              onPress={() => {
+                setSelectedGroup(undefined);
+                setOnlyWithVideo(false);
+                setOnlyCameraReady(false);
+              }}
               style={[
                 styles.filterPill,
                 {
-                  backgroundColor: !selectedGroup
+                  backgroundColor:
+                    !selectedGroup && !onlyWithVideo && !onlyCameraReady
+                      ? theme.colors.primary
+                      : highContrast
+                        ? theme.colors.surface
+                        : '#FFFFFF',
+                  borderColor:
+                    !selectedGroup && !onlyWithVideo && !onlyCameraReady
+                      ? theme.colors.primary
+                      : highContrast
+                        ? theme.colors.border
+                        : '#E2E8F0',
+                },
+              ]}
+            >
+              <AppText
+                variant="caption"
+                weight="600"
+                color={
+                  !selectedGroup && !onlyWithVideo && !onlyCameraReady
+                    ? theme.colors.onPrimary
+                    : theme.colors.text
+                }
+              >
+                {VI_STRINGS.cards.allFilter}
+              </AppText>
+            </Pressable>
+
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Lọc từ có video hướng dẫn"
+              testID="dict-filter-video"
+              onPress={() => setOnlyWithVideo((prev) => !prev)}
+              style={[
+                styles.filterPill,
+                {
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 5,
+                  backgroundColor: onlyWithVideo
+                    ? highContrast
+                      ? theme.colors.primary
+                      : '#15803D'
+                    : highContrast
+                      ? theme.colors.surface
+                      : '#FFFFFF',
+                  borderColor: onlyWithVideo
+                    ? highContrast
+                      ? theme.colors.primary
+                      : '#15803D'
+                    : highContrast
+                      ? theme.colors.border
+                      : '#E2E8F0',
+                },
+              ]}
+            >
+              <Ionicons
+                name="videocam"
+                size={13}
+                color={
+                  onlyWithVideo
+                    ? theme.colors.onPrimary
+                    : highContrast
+                      ? theme.colors.primary
+                      : '#15803D'
+                }
+              />
+              <AppText
+                variant="caption"
+                weight="600"
+                color={onlyWithVideo ? theme.colors.onPrimary : theme.colors.text}
+              >
+                {videoIds.size > 0 ? `Có video (${videoIds.size})` : 'Có video'}
+              </AppText>
+            </Pressable>
+
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Lọc từ tập thử được với Camera"
+              testID="dict-filter-camera"
+              onPress={() => setOnlyCameraReady((prev) => !prev)}
+              style={[
+                styles.filterPill,
+                {
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 5,
+                  backgroundColor: onlyCameraReady
                     ? theme.colors.primary
                     : highContrast
                       ? theme.colors.surface
                       : '#FFFFFF',
-                  borderColor: !selectedGroup
+                  borderColor: onlyCameraReady
                     ? theme.colors.primary
                     : highContrast
                       ? theme.colors.border
@@ -207,12 +351,17 @@ export default function DictionaryTab(): React.ReactElement {
                 },
               ]}
             >
+              <Ionicons
+                name="camera"
+                size={13}
+                color={onlyCameraReady ? theme.colors.onPrimary : theme.colors.primary}
+              />
               <AppText
                 variant="caption"
                 weight="600"
-                color={!selectedGroup ? theme.colors.onPrimary : theme.colors.text}
+                color={onlyCameraReady ? theme.colors.onPrimary : theme.colors.text}
               >
-                {VI_STRINGS.cards.allFilter}
+                {`Tập Camera (${ENABLED_WORD_SET.size})`}
               </AppText>
             </Pressable>
 
@@ -294,19 +443,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingTop: 8,
     gap: 12,
-  },
-  noticeBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    borderRadius: 14,
-    borderWidth: 1,
-  },
-  noticeText: {
-    flex: 1,
-    lineHeight: 18,
   },
   searchBox: {
     flexDirection: 'row',

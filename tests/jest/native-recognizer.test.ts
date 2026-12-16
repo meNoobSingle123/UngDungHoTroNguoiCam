@@ -12,16 +12,16 @@ import labels from '../../recognizer-bundle/labels.json';
 import meta from '../../recognizer-bundle/meta.json';
 import type { RecognizerEvent } from '@sign/recognizer-contract';
 
-describe('nativeSignRecognizer adapter & trained HCM bundle', () => {
-  test('bundled labels.json and meta.json pass 16-word Conformer HCM contract', () => {
-    expect(labels).toHaveLength(21);
+describe('nativeSignRecognizer adapter & trained South-55 bundle', () => {
+  test('bundled labels.json and meta.json pass 55-word pure-Southern VSL contract', () => {
+    expect(labels).toHaveLength(56);
     expect(labels[0]).toBe('none');
-    expect(meta.version).toBe('1.0.0-hcm-v1');
+    expect(meta.version).toBe('2.0.0-south55-v1');
     expect(meta.preprocessVersion).toBe('vsl-hcm-262-v1');
     expect(meta.steps).toBe(30);
     expect(meta.features).toBe(262);
     const enabled = meta.words.filter((w) => w.enabled);
-    expect(enabled).toHaveLength(16);
+    expect(enabled).toHaveLength(40);
     expect(enabled.every((w) => w.valAcc >= 0.9)).toBe(true);
   });
 
@@ -94,7 +94,7 @@ describe('nativeSignRecognizer adapter & trained HCM bundle', () => {
     expect(nativeModule.startCameraAndModel).toHaveBeenCalledWith('back', meta.windowMs);
 
     // Logits strongly favoring index 1 ("xin_chao", enabled) held >= 500ms
-    const strongXinChaoLogits = Array.from({ length: 21 }, (_, idx) => (idx === 1 ? 8.0 : -4.0));
+    const strongXinChaoLogits = Array.from({ length: labels.length }, (_, idx) => (idx === 1 ? 8.0 : -4.0));
     listeners.HandTalkRecognizerLogits?.({
       logits: strongXinChaoLogits,
       tMs: 1000,
@@ -115,6 +115,26 @@ describe('nativeSignRecognizer adapter & trained HCM bundle', () => {
       p: expect.any(Number),
       tMs: 1600,
     });
+
+    // Also verify locking an extended Southern word ("dong_y", enabled at 100% valAcc) after cooldown
+    const dongYIdx = labels.indexOf('dong_y');
+    expect(dongYIdx).toBeGreaterThan(20);
+    const strongDongYLogits = Array.from({ length: labels.length }, (_, idx) =>
+      idx === dongYIdx ? 8.0 : -4.0
+    );
+    listeners.HandTalkRecognizerLogits?.({
+      logits: strongDongYLogits,
+      tMs: 2500,
+      fps: 24,
+      handPresent: true,
+    });
+    listeners.HandTalkRecognizerLogits?.({
+      logits: strongDongYLogits,
+      tMs: 3100,
+      fps: 24,
+      handPresent: true,
+    });
+    expect(events.some((e) => e.type === 'locked' && (e.word as string) === 'dong_y')).toBe(true);
 
     await engine.stop();
     expect(nativeModule.stopCameraAndModel).toHaveBeenCalledTimes(1);
@@ -240,7 +260,7 @@ describe('nativeSignRecognizer adapter & trained HCM bundle', () => {
     await engine.start({ facing: 'front' });
 
     const uongIdx = labels.indexOf('uong');
-    const strongUong = Array.from({ length: 21 }, (_, idx) => (idx === uongIdx ? 8.0 : -4.0));
+    const strongUong = Array.from({ length: labels.length }, (_, idx) => (idx === uongIdx ? 8.0 : -4.0));
     listeners.HandTalkRecognizerLogits?.({
       logits: strongUong,
       tMs: 1000,

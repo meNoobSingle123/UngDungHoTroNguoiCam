@@ -2,7 +2,7 @@ import { WORD_IDS, type WordId } from '@sign/recognizer-contract';
 import { argmax } from './wordLockDecoder.ts';
 
 export interface BundleWordMeta {
-  id: WordId;
+  id: string;
   enabled: boolean;
   valAcc: number;
 }
@@ -47,14 +47,26 @@ export function validateLabelsList(labels: unknown): string[] {
   if (!Array.isArray(labels)) {
     return ['labels.json must be a JSON array.'];
   }
-  const expected = ['none', ...WORD_IDS];
-  if (labels.length !== expected.length) {
-    errors.push(`labels.json must have ${expected.length} entries, found ${labels.length}.`);
+  const coreExpected = ['none', ...WORD_IDS];
+  if (labels.length < coreExpected.length) {
+    errors.push(`labels.json must have at least ${coreExpected.length} entries, found ${labels.length}.`);
   }
-  for (let i = 0; i < expected.length; i += 1) {
-    if (labels[i] !== expected[i]) {
-      errors.push(`labels[${i}] expected "${expected[i]}", got "${String(labels[i])}".`);
+  for (let i = 0; i < coreExpected.length; i += 1) {
+    if (labels[i] !== coreExpected[i]) {
+      errors.push(`labels[${i}] expected "${coreExpected[i]}", got "${String(labels[i])}".`);
     }
+  }
+  const seen = new Set<string>(coreExpected);
+  for (let i = coreExpected.length; i < labels.length; i += 1) {
+    const label = labels[i];
+    if (typeof label !== 'string' || !/^[a-z0-9_]+$/.test(label)) {
+      errors.push(`labels[${i}] must be a lowercase snake_case word id, got "${String(label)}".`);
+      continue;
+    }
+    if (seen.has(label)) {
+      errors.push(`Duplicate label in labels.json: "${label}".`);
+    }
+    seen.add(label);
   }
   return errors;
 }
@@ -63,14 +75,9 @@ export function extractEnabledWords(
   meta: RecognizerBundleMeta,
   minValAcc: number = EXPECTED_BUNDLE_SPEC.minEnabledValAcc
 ): WordId[] {
-  const wordMetaMap = new Map<string, BundleWordMeta>();
-  for (const item of meta.words) {
-    wordMetaMap.set(item.id, item);
-  }
-  return WORD_IDS.filter((id) => {
-    const entry = wordMetaMap.get(id);
-    return entry !== undefined && entry.enabled === true && entry.valAcc >= minValAcc;
-  });
+  return meta.words
+    .filter((entry) => entry.enabled === true && entry.valAcc >= minValAcc)
+    .map((entry) => entry.id as WordId);
 }
 
 export function validateBundleMetadata(
@@ -120,8 +127,14 @@ export function validateBundleMetadata(
     );
   }
 
-  if (!Array.isArray(m.words) || m.words.length !== WORD_IDS.length) {
-    errors.push(`meta.words must cover all ${WORD_IDS.length} WORD_IDS.`);
+  const expectedWordIds: string[] =
+    Array.isArray(labels) && labels.length >= WORD_IDS.length + 1
+      ? (labels.slice(1) as string[])
+      : [...WORD_IDS];
+  const expectedWordSet = new Set<string>(expectedWordIds);
+
+  if (!Array.isArray(m.words) || m.words.length !== expectedWordIds.length) {
+    errors.push(`meta.words must cover all ${expectedWordIds.length} label word IDs.`);
   } else {
     const seen = new Set<string>();
     for (let i = 0; i < m.words.length; i += 1) {
@@ -130,8 +143,8 @@ export function validateBundleMetadata(
         errors.push(`meta.words[${i}] must be an object.`);
         continue;
       }
-      if (!WORD_IDS.includes(w.id)) {
-        errors.push(`meta.words[${i}].id "${String(w.id)}" is not a valid WordId.`);
+      if (typeof w.id !== 'string' || !expectedWordSet.has(w.id)) {
+        errors.push(`meta.words[${i}].id "${String(w.id)}" is not a valid bundled word id.`);
       }
       if (seen.has(w.id)) {
         errors.push(`Duplicate word id in meta.words: "${w.id}".`);
@@ -144,9 +157,9 @@ export function validateBundleMetadata(
         errors.push(`meta.words[${i}].valAcc must be in [0, 1].`);
       }
     }
-    for (const id of WORD_IDS) {
+    for (const id of expectedWordIds) {
       if (!seen.has(id)) {
-        errors.push(`meta.words is missing required WordId "${id}".`);
+        errors.push(`meta.words is missing required word id "${id}".`);
       }
     }
   }

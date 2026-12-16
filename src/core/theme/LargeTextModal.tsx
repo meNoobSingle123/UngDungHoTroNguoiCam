@@ -14,6 +14,12 @@ export interface LargeTextModalProps {
   badgeLabel?: string;
   badgeBgColor?: string;
   badgeTextColor?: string;
+  /** Optional card-management actions shown when opened from the Cards tab. */
+  isPinned?: boolean;
+  onTogglePin?: () => void;
+  onEdit?: () => void;
+  onDelete?: () => void;
+  onCopyToMine?: () => void;
   onClose: () => void;
 }
 
@@ -32,6 +38,11 @@ export function LargeTextModal({
   badgeLabel,
   badgeBgColor,
   badgeTextColor,
+  isPinned,
+  onTogglePin,
+  onEdit,
+  onDelete,
+  onCopyToMine,
   onClose,
 }: LargeTextModalProps): React.ReactElement | null {
   const theme = useAppTheme();
@@ -39,18 +50,23 @@ export function LargeTextModal({
   const speechRate = useSystemStore((s) => s.speechRate);
   const speakingText = useSystemStore((s) => s.speakingText);
   const [isFlipped180, setIsFlipped180] = useState(false);
+  const [zoomOffset, setZoomOffset] = useState(0);
 
   useEffect(() => {
     if (visible) {
       setIsFlipped180(false);
+      setZoomOffset(0);
     }
   }, [visible, text]);
 
   if (!visible) return null;
 
   const isCurrentlySpeaking = speakingText === text.trim() && text.trim().length > 0;
-  const displayFontSize = text.length > 70 ? 26 : 34;
-  const displayLineHeight = text.length > 70 ? 36 : 46;
+  const baseAutoSize = text.length <= 24 ? 50 : text.length <= 60 ? 40 : 30;
+  const userScale = theme.fonts.body / 18;
+  const scaledSize = Math.round(baseAutoSize * Math.min(1.28, Math.max(1, userScale * 0.85)));
+  const displayFontSize = Math.min(68, Math.max(24, scaledSize + zoomOffset));
+  const displayLineHeight = Math.round(displayFontSize * 1.28);
 
   return (
     <Modal
@@ -108,27 +124,71 @@ export function LargeTextModal({
               <View />
             )}
 
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={VI_STRINGS.communicate.closeButton}
-              testID="presenter-close-btn"
-              onPress={() => {
-                hapticLight();
-                onClose();
-              }}
-              style={[
-                styles.presenterCloseBtn,
-                {
-                  backgroundColor: highContrast
-                    ? theme.colors.bg
-                    : 'rgba(148, 163, 184, 0.15)',
-                  borderColor: highContrast ? theme.colors.border : 'transparent',
-                  borderWidth: highContrast ? 1 : 0,
-                },
-              ]}
-            >
-              <Ionicons name="close" size={24} color={theme.colors.text} />
-            </Pressable>
+            <View style={styles.headerRightGroup}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Giảm cỡ chữ"
+                testID="presenter-zoom-out-btn"
+                onPress={() => {
+                  hapticLight();
+                  setZoomOffset((prev) => Math.max(-12, prev - 6));
+                }}
+                style={[
+                  styles.zoomBtn,
+                  {
+                    backgroundColor: highContrast ? theme.colors.bg : 'rgba(148, 163, 184, 0.15)',
+                    borderColor: highContrast ? theme.colors.border : 'transparent',
+                    borderWidth: highContrast ? 1 : 0,
+                  },
+                ]}
+              >
+                <AppText variant="label" weight="700" color={theme.colors.text}>
+                  A-
+                </AppText>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Tăng cỡ chữ"
+                testID="presenter-zoom-in-btn"
+                onPress={() => {
+                  hapticLight();
+                  setZoomOffset((prev) => Math.min(18, prev + 6));
+                }}
+                style={[
+                  styles.zoomBtn,
+                  {
+                    backgroundColor: highContrast ? theme.colors.bg : 'rgba(148, 163, 184, 0.15)',
+                    borderColor: highContrast ? theme.colors.border : 'transparent',
+                    borderWidth: highContrast ? 1 : 0,
+                  },
+                ]}
+              >
+                <AppText variant="label" weight="700" color={theme.colors.text}>
+                  A+
+                </AppText>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={VI_STRINGS.communicate.closeButton}
+                testID="presenter-close-btn"
+                onPress={() => {
+                  hapticLight();
+                  onClose();
+                }}
+                style={[
+                  styles.presenterCloseBtn,
+                  {
+                    backgroundColor: highContrast
+                      ? theme.colors.bg
+                      : 'rgba(148, 163, 184, 0.15)',
+                    borderColor: highContrast ? theme.colors.border : 'transparent',
+                    borderWidth: highContrast ? 1 : 0,
+                  },
+                ]}
+              >
+                <Ionicons name="close" size={24} color={theme.colors.text} />
+              </Pressable>
+            </View>
           </View>
 
           <ScrollView
@@ -214,6 +274,126 @@ export function LargeTextModal({
               </AppText>
             </Pressable>
           </View>
+
+          {onTogglePin || onEdit || onDelete || onCopyToMine ? (
+            <View
+              testID="presenter-card-manage-row"
+              style={[
+                styles.manageRow,
+                { borderTopColor: highContrast ? theme.colors.border : '#E2E8F0' },
+              ]}
+            >
+              {onTogglePin ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={isPinned ? 'Bỏ ghim thẻ' : 'Ghim thẻ'}
+                  testID="presenter-pin-btn"
+                  onPress={() => {
+                    hapticLight();
+                    onTogglePin();
+                  }}
+                  style={[
+                    styles.managePill,
+                    {
+                      backgroundColor: isPinned
+                        ? highContrast
+                          ? theme.colors.bg
+                          : '#EEF2FF'
+                        : highContrast
+                          ? theme.colors.bg
+                          : '#F8FAFC',
+                      borderColor: isPinned ? theme.colors.primary : theme.colors.border,
+                    },
+                  ]}
+                >
+                  <Ionicons
+                    name={isPinned ? 'bookmark' : 'bookmark-outline'}
+                    size={16}
+                    color={isPinned ? theme.colors.primary : theme.colors.text}
+                  />
+                  <AppText
+                    variant="caption"
+                    weight="700"
+                    color={isPinned ? theme.colors.primary : theme.colors.text}
+                  >
+                    {isPinned ? 'Bỏ ghim' : 'Ghim'}
+                  </AppText>
+                </Pressable>
+              ) : null}
+
+              {onEdit ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Sửa thẻ này"
+                  testID="presenter-edit-btn"
+                  onPress={() => {
+                    hapticLight();
+                    onEdit();
+                  }}
+                  style={[
+                    styles.managePill,
+                    {
+                      backgroundColor: highContrast ? theme.colors.bg : '#F8FAFC',
+                      borderColor: theme.colors.border,
+                    },
+                  ]}
+                >
+                  <Ionicons name="create-outline" size={16} color={theme.colors.text} />
+                  <AppText variant="caption" weight="700" color={theme.colors.text}>
+                    Sửa
+                  </AppText>
+                </Pressable>
+              ) : null}
+
+              {onCopyToMine ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Lưu thành thẻ riêng để sửa"
+                  testID="presenter-copy-btn"
+                  onPress={() => {
+                    hapticLight();
+                    onCopyToMine();
+                  }}
+                  style={[
+                    styles.managePill,
+                    {
+                      backgroundColor: highContrast ? theme.colors.bg : '#EFF6FF',
+                      borderColor: theme.colors.primary,
+                    },
+                  ]}
+                >
+                  <Ionicons name="copy-outline" size={16} color={theme.colors.primary} />
+                  <AppText variant="caption" weight="700" color={theme.colors.primary}>
+                    Chép để sửa
+                  </AppText>
+                </Pressable>
+              ) : null}
+
+              {onDelete ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Xóa thẻ này"
+                  testID="presenter-delete-btn"
+                  onPress={() => {
+                    hapticLight();
+                    onDelete();
+                  }}
+                  style={[
+                    styles.managePill,
+                    {
+                      backgroundColor: highContrast ? theme.colors.bg : '#FEF2F2',
+                      borderColor: theme.colors.danger,
+                    },
+                  ]}
+                >
+                  <Ionicons name="trash-outline" size={16} color={theme.colors.danger} />
+                  <AppText variant="caption" weight="700" color={theme.colors.danger}>
+                    Xóa
+                  </AppText>
+                </Pressable>
+              ) : null}
+            </View>
+          ) : null}
         </View>
       </View>
     </Modal>
@@ -223,18 +403,18 @@ export function LargeTextModal({
 const styles = StyleSheet.create({
   presenterBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.72)',
+    backgroundColor: 'rgba(15, 23, 42, 0.85)',
     justifyContent: 'center',
     alignItems: 'center',
-    padding: 20,
+    padding: 10,
   },
   presenterCard: {
     width: '100%',
-    maxHeight: '85%',
+    height: '92%',
     borderRadius: 24,
     borderWidth: 1,
-    padding: 24,
-    gap: 16,
+    padding: 20,
+    gap: 14,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 12 },
     shadowOpacity: 0.25,
@@ -245,6 +425,20 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 8,
+  },
+  headerRightGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  zoomBtn: {
+    minWidth: 48,
+    height: 48,
+    borderRadius: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 10,
   },
   topicBadge: {
     paddingHorizontal: 10,
@@ -286,5 +480,22 @@ const styles = StyleSheet.create({
     gap: 8,
     borderRadius: 16,
     paddingHorizontal: 12,
+  },
+  manageRow: {
+    flexDirection: 'row',
+    gap: 8,
+    paddingTop: 10,
+    borderTopWidth: 1,
+  },
+  managePill: {
+    flex: 1,
+    minHeight: 48,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    borderRadius: 14,
+    borderWidth: 1,
+    paddingHorizontal: 8,
   },
 });

@@ -52,6 +52,7 @@ export interface PersistedSettingsSnapshot {
   voiceGender?: VoiceGender;
   dominantHand?: DominantHand;
   emergencyInfo?: string;
+  syncHistoryEnabled?: boolean;
   onboardingStatus?: OnboardingStatus;
   accountEnabled?: boolean;
   userAccount?: UserAccountInfo;
@@ -68,6 +69,7 @@ export function registerSettingsPersistListener(
 
 export interface HistoryPersistListener {
   onAdd: (entry: ConversationEntry) => void;
+  onRemove?: (id: string) => void;
   onClear: () => void;
 }
 
@@ -87,6 +89,7 @@ function notifyPersist(state: SystemStoreState): void {
     voiceGender: state.voiceGender,
     dominantHand: state.dominantHand,
     emergencyInfo: state.emergencyInfo,
+    syncHistoryEnabled: state.syncHistoryEnabled,
     onboardingStatus: state.onboardingStatus,
     accountEnabled: state.accountEnabled,
     userAccount: state.userAccount,
@@ -105,6 +108,7 @@ export interface SystemStoreState {
   isFlipped180: boolean;
   speakingText: string | null;
   emergencyInfo: string;
+  syncHistoryEnabled: boolean;
   onboardingStatus: OnboardingStatus;
   permissionState: PermissionCheckState;
   accountEnabled: boolean;
@@ -122,9 +126,11 @@ export interface SystemStoreState {
   toggleFlip180: () => void;
   setSpeakingText: (text: string | null) => void;
   setEmergencyInfo: (text: string) => void;
+  setSyncHistoryEnabled: (enabled: boolean) => void;
   setOnboardingStatus: (status: OnboardingStatus) => void;
   setPermissionState: (state: PermissionCheckState) => void;
   setAccountEnabled: (enabled: boolean) => void;
+  setUserAccountSyncStatus: (status: UserAccountInfo['syncStatus']) => void;
   loginUser: (email: string) => void;
   loginWithGoogle: (email?: string, name?: string) => void;
   loginWithEmail: (email: string, displayName?: string) => void;
@@ -132,8 +138,13 @@ export interface SystemStoreState {
   logoutUser: () => void;
   applyPersistedSettings: (snapshot: PersistedSettingsSnapshot) => void;
   addHistoryEntry: (speaker: 'me' | 'other', text: string, tMs?: number) => void;
+  replaceHistoryEntries: (entries: ConversationEntry[]) => void;
+  removeHistoryEntry: (id: string) => void;
   clearHistory: () => void;
 }
+
+const MAX_HISTORY_ENTRIES = 200;
+let historyIdSeq = 0;
 
 export const useSystemStore = create<SystemStoreState>((set, get) => ({
   statusLight: 'ready',
@@ -147,6 +158,7 @@ export const useSystemStore = create<SystemStoreState>((set, get) => ({
   isFlipped180: false,
   speakingText: null,
   emergencyInfo: '',
+  syncHistoryEnabled: false,
   onboardingStatus: 'pending',
   permissionState: 'unknown',
   accountEnabled: false,
@@ -193,6 +205,10 @@ export const useSystemStore = create<SystemStoreState>((set, get) => ({
     set({ emergencyInfo });
     notifyPersist(get());
   },
+  setSyncHistoryEnabled: (syncHistoryEnabled) => {
+    set({ syncHistoryEnabled });
+    notifyPersist(get());
+  },
   setOnboardingStatus: (onboardingStatus) => {
     set({ onboardingStatus });
     notifyPersist(get());
@@ -205,6 +221,15 @@ export const useSystemStore = create<SystemStoreState>((set, get) => ({
         ? get().userAccount
         : { isLoggedIn: false, provider: 'guest', syncStatus: 'offline' },
     });
+    notifyPersist(get());
+  },
+  setUserAccountSyncStatus: (syncStatus) => {
+    set((s) => ({
+      userAccount: {
+        ...s.userAccount,
+        syncStatus,
+      },
+    }));
     notifyPersist(get());
   },
   loginUser: (email: string) => {
@@ -284,6 +309,7 @@ export const useSystemStore = create<SystemStoreState>((set, get) => ({
         voiceGender: snapshot.voiceGender ?? s.voiceGender,
         dominantHand: snapshot.dominantHand ?? s.dominantHand,
         emergencyInfo: snapshot.emergencyInfo ?? s.emergencyInfo,
+        syncHistoryEnabled: snapshot.syncHistoryEnabled ?? s.syncHistoryEnabled,
         onboardingStatus: snapshot.onboardingStatus ?? s.onboardingStatus,
         accountEnabled: isAccEnabled,
         userAccount: isAccEnabled
@@ -292,16 +318,33 @@ export const useSystemStore = create<SystemStoreState>((set, get) => ({
       };
     }),
   addHistoryEntry: (speaker, text, tMs = Date.now()) => {
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    historyIdSeq += 1;
     const entry: ConversationEntry = {
-      id: `${tMs}-${get().history.length}`,
+      id: `${tMs}-${historyIdSeq}`,
       speaker,
-      text,
+      text: trimmed,
       tMs,
     };
-    set((s) => ({
-      history: [...s.history, entry],
-    }));
+    set((s) => {
+      const next = [...s.history, entry];
+      return {
+        history: next.length > MAX_HISTORY_ENTRIES ? next.slice(-MAX_HISTORY_ENTRIES) : next,
+      };
+    });
     historyPersistListener?.onAdd(entry);
+  },
+  replaceHistoryEntries: (entries) => {
+    const trimmed =
+      entries.length > MAX_HISTORY_ENTRIES ? entries.slice(-MAX_HISTORY_ENTRIES) : entries;
+    set({ history: trimmed });
+  },
+  removeHistoryEntry: (id) => {
+    set((s) => ({
+      history: s.history.filter((item) => item.id !== id),
+    }));
+    historyPersistListener?.onRemove?.(id);
   },
   clearHistory: () => {
     set({ history: [] });

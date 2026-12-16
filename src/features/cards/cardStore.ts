@@ -84,9 +84,15 @@ export interface CardStoreOptions {
   generateId?: () => string;
 }
 
-interface PendingDelete {
-  id: string;
-  previousState: CardRecord;
+interface PendingDeleteBatch {
+  cards: CardRecord[];
+  expiresAtMs: number;
+}
+
+export interface UndoDeleteInfo {
+  latestBatchCount: number;
+  remainingBatches: number;
+  totalPendingCards: number;
   expiresAtMs: number;
 }
 
@@ -118,12 +124,14 @@ export function createHermesSafeUuid(): string {
   return out;
 }
 
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export class CardStore {
   private readonly cards = new Map<string, CardRecord>();
   private readonly outbox: OutboxOp[] = [];
-  private readonly syncEnabled: boolean;
+  private syncEnabled: boolean;
   private readonly generateId: () => string;
-  private lastDelete: PendingDelete | null = null;
+  private deleteStack: PendingDeleteBatch[] = [];
   private cursorSeq = 0;
 
   constructor(options: CardStoreOptions) {
@@ -175,7 +183,10 @@ export class CardStore {
   public hydratePersonalCards(records: readonly CardRecord[]): void {
     for (const record of records) {
       const existing = this.cards.get(record.id);
-      if (existing?.isDefault) continue;
+      if (existing?.isDefault) {
+        this.cards.set(record.id, { ...existing, pinned: Boolean(record.pinned) });
+        continue;
+      }
       this.cards.set(record.id, { ...record, isDefault: false });
     }
   }
@@ -254,47 +265,181 @@ export class CardStore {
     return updated;
   }
 
-  public deleteCard(id: string, nowMs = Date.now()): CardRecord {
+  /**
+   * Toggle pin state on both personal and default cards (up to MAX_PINNED_CARDS)
+   * without allowing content/topic edits or deletion of default cards.
+   */
+  public togglePin(id: string, nowMs = Date.now()): CardRecord {
     const existing = this.cards.get(id);
     if (!existing || existing.deleted) {
       throw new Error(`Card not found: ${id}`);
     }
-    if (existing.isDefault) {
-      throw new Error('Default cards cannot be deleted.');
+    const nextPinned = !existing.pinned;
+    if (nextPinned && this.getPinnedCards().length >= MAX_PINNED_CARDS) {
+      throw new Error(`Cannot pin more than ${MAX_PINNED_CARDS} cards.`);
     }
 
-    this.lastDelete = {
-      id,
-      previousState: { ...existing },
-      expiresAtMs: nowMs + UNDO_DELETE_WINDOW_MS,
-    };
-
-    const softDeleted: CardRecord = {
+    const updated: CardRecord = {
       ...existing,
-      deleted: true,
-      pinned: false,
-      updatedAt: new Date(nowMs).toISOString(),
+      pinned: nextPinned,
+      updatedAt: existing.isDefault ? existing.updatedAt : new Date(nowMs).toISOString(),
     };
-    this.cards.set(id, softDeleted);
-    this.enqueueOutbox(softDeleted);
-    return softDeleted;
+    this.cards.set(id, updated);
+    if (!existing.isDefault) {
+      this.enqueueOutbox(updated);
+    }
+    return updated;
+  }
+
+  private pruneExpiredDeletes(nowMs: number): void {
+    this.deleteStack = this.deleteStack.filter((batch) => nowMs <= batch.expiresAtMs);
+  }
+
+  public getPendingUndoInfo(nowMs = Date.now()): UndoDeleteInfo | null {
+    this.pruneExpiredDeletes(nowMs);
+    if (this.deleteStack.length === 0) return null;
+    const top = this.deleteStack[this.deleteStack.length - 1];
+    const totalPendingCards = this.deleteStack.reduce((sum, batch) => sum + batch.cards.length, 0);
+    return {
+      latestBatchCount: top.cards.length,
+      remainingBatches: this.deleteStack.length,
+      totalPendingCards,
+      expiresAtMs: top.expiresAtMs,
+    };
+  }
+
+  public clearUndoStack(): void {
+    this.deleteStack = [];
+  }
+
+  public deleteCard(
+    id: string,
+    nowMs = Date.now(),
+    undoWindowMs = UNDO_DELETE_WINDOW_MS
+  ): CardRecord {
+    const deleted = this.deleteCards([id], nowMs, undoWindowMs);
+    return deleted[0];
+  }
+
+  /**
+   * Soft-deletes one or more personal cards as an atomic undoable batch.
+   * Sequential deletes stack so users can undo multiple single deletes in reverse order,
+   * while batch deletes restore all selected cards in one tap.
+   */
+  public deleteCards(
+    ids: readonly string[],
+    nowMs = Date.now(),
+    undoWindowMs = UNDO_DELETE_WINDOW_MS
+  ): CardRecord[] {
+    if (ids.length === 0) {
+      return [];
+    }
+    const uniqueIds = [...new Set(ids)];
+    const previousCards: CardRecord[] = [];
+    for (const id of uniqueIds) {
+      const existing = this.cards.get(id);
+      if (!existing || existing.deleted) {
+        throw new Error(`Card not found: ${id}`);
+      }
+      if (existing.isDefault) {
+        throw new Error('Default cards cannot be deleted.');
+      }
+      previousCards.push({ ...existing });
+    }
+
+    this.pruneExpiredDeletes(nowMs);
+    const expiresAtMs = nowMs + undoWindowMs;
+    // Extend active stack items so rapid sequential deletes remain undoable in LIFO order.
+    this.deleteStack = this.deleteStack.map((b) => ({
+      ...b,
+      expiresAtMs: Math.max(b.expiresAtMs, expiresAtMs),
+    }));
+    this.deleteStack.push({
+      cards: previousCards,
+      expiresAtMs,
+    });
+
+    const softDeletedList: CardRecord[] = [];
+    for (const prev of previousCards) {
+      const softDeleted: CardRecord = {
+        ...prev,
+        deleted: true,
+        pinned: false,
+        updatedAt: new Date(nowMs).toISOString(),
+      };
+      this.cards.set(prev.id, softDeleted);
+      this.enqueueOutbox(softDeleted);
+      softDeletedList.push(softDeleted);
+    }
+    return softDeletedList;
+  }
+
+  public undoLastDeleteBatch(nowMs = Date.now()): CardRecord[] {
+    this.pruneExpiredDeletes(nowMs);
+    const batch = this.deleteStack.pop();
+    if (!batch) {
+      return [];
+    }
+
+    const restoredList: CardRecord[] = [];
+    for (const prev of batch.cards) {
+      const canKeepPin =
+        prev.pinned && this.getPinnedCards().length < MAX_PINNED_CARDS;
+      const restored: CardRecord = {
+        ...prev,
+        deleted: false,
+        pinned: canKeepPin,
+        updatedAt: new Date(nowMs).toISOString(),
+      };
+      this.cards.set(restored.id, restored);
+      this.enqueueOutbox(restored);
+      restoredList.push(restored);
+    }
+    return restoredList;
   }
 
   public undoDelete(nowMs = Date.now()): CardRecord | null {
-    if (!this.lastDelete || nowMs > this.lastDelete.expiresAtMs) {
-      this.lastDelete = null;
-      return null;
-    }
+    const restored = this.undoLastDeleteBatch(nowMs);
+    return restored.length > 0 ? restored[0] : null;
+  }
 
-    const restored: CardRecord = {
-      ...this.lastDelete.previousState,
-      deleted: false,
-      updatedAt: new Date(nowMs).toISOString(),
-    };
-    this.cards.set(restored.id, restored);
-    this.lastDelete = null;
-    this.enqueueOutbox(restored);
-    return restored;
+  public setSyncEnabled(enabled: boolean): void {
+    this.syncEnabled = enabled;
+  }
+
+  public getPendingOutboxCount(): number {
+    return this.outbox.length;
+  }
+
+  public resetSyncCursor(): void {
+    this.cursorSeq = 0;
+  }
+
+  public getAllPersonalCards(): CardRecord[] {
+    return [...this.cards.values()].filter((c) => !c.isDefault);
+  }
+
+  /**
+   * Queue all local personal cards for initial push (e.g. migrating Guest cards into an account).
+   * Automatically upgrades any legacy non-UUID card id to a valid UUID so Spring Boot accepts it.
+   */
+  public enqueueAllPersonalCardsForSync(): void {
+    if (!this.syncEnabled) return;
+    const queuedIds = new Set(this.outbox.map((op) => op.id));
+    for (const card of [...this.cards.values()]) {
+      if (card.isDefault) continue;
+      let normalized = card;
+      if (!UUID_PATTERN.test(card.id)) {
+        const nextId = this.generateId();
+        this.cards.delete(card.id);
+        normalized = { ...card, id: nextId };
+        this.cards.set(nextId, normalized);
+      }
+      if (!queuedIds.has(normalized.id)) {
+        this.enqueueOutbox(normalized);
+        queuedIds.add(normalized.id);
+      }
+    }
   }
 
   /**
@@ -307,11 +452,17 @@ export class CardStore {
 
     if (this.outbox.length > 0) {
       const batch = this.outbox.splice(0, this.outbox.length);
-      const pushResp = await transport.pushOps(batch);
-      for (const res of pushResp.results) {
-        if (res.item) {
-          this.upsertFromRemote(res.item);
+      try {
+        const pushResp = await transport.pushOps(batch);
+        for (const res of pushResp.results) {
+          if (res.item) {
+            this.upsertFromRemote(res.item);
+          }
         }
+      } catch (err) {
+        // Restore failed batch at front of outbox so offline edits are never lost.
+        this.outbox.unshift(...batch);
+        throw err;
       }
     }
 

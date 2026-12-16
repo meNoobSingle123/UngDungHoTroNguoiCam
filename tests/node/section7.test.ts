@@ -323,6 +323,27 @@ describe('Honesty & Play Store compliance invariants (Rules 11, 12, 14, 15)', ()
       );
     }
   });
+
+  it('DICTIONARY_CATALOG covers all 55 Southern VSL words matching ml/config/vsl_south_55.json', async () => {
+    const { DICTIONARY_CATALOG, DICTIONARY_GROUP_LABELS, getDictionaryWordDetail } = await import(
+      '../../src/features/dictionary/dictionaryDetails.ts'
+    );
+    const cfg55 = JSON.parse(
+      fs.readFileSync(path.join(ROOT_DIR, 'ml/config/vsl_south_55.json'), 'utf8')
+    ) as { labels: string[] };
+    const expectedIds = cfg55.labels.filter((w) => w !== 'none');
+
+    assert.equal(DICTIONARY_CATALOG.length, 55);
+    assert.deepEqual(
+      DICTIONARY_CATALOG.map((w) => w.id),
+      expectedIds
+    );
+    for (const entry of DICTIONARY_CATALOG) {
+      assert.ok(DICTIONARY_GROUP_LABELS[entry.group], `Unknown group ${entry.group} for ${entry.id}`);
+      assert.ok(entry.exampleSentence.trim().length > 0);
+      assert.equal(getDictionaryWordDetail(entry.id)?.vi, entry.vi);
+    }
+  });
 });
 
 

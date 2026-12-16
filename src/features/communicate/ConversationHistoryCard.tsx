@@ -10,6 +10,7 @@ import { findLatestBySpeaker, useSystemStore } from '../../core/store/systemStat
 import { LargeTextModal } from '../../core/theme/LargeTextModal.tsx';
 import { AppText, useAppTheme } from '../../core/theme/ThemeProvider.tsx';
 import { speakVietnamese, stopSpeaking } from '../../core/tts/speechService.ts';
+import { ConversationHistoryModal } from './ConversationHistoryModal.tsx';
 
 export function ConversationHistoryCard(): React.ReactElement {
   const theme = useAppTheme();
@@ -23,18 +24,13 @@ export function ConversationHistoryCard(): React.ReactElement {
   const clearHistory = useSystemStore((s) => s.clearHistory);
 
   const [enlargeTarget, setEnlargeTarget] = useState<{ text: string; speaker: 'me' | 'other' } | null>(null);
+  const [historyModalOpen, setHistoryModalOpen] = useState(false);
 
   const recentEntries = useMemo(() => history.slice(-2), [history]);
   const latestEntry = recentEntries.length > 0 ? recentEntries[recentEntries.length - 1] : null;
   const latestMe = useMemo(() => findLatestBySpeaker(history, 'me'), [history]);
   const targetToReplay = latestEntry?.text ?? latestMe?.text ?? null;
   const targetSpeaker: 'me' | 'other' = latestEntry?.speaker ?? 'me';
-
-  const handleReplay = () => {
-    if (!targetToReplay) return;
-    hapticLight();
-    speakVietnamese(targetToReplay, { rate: speechRate });
-  };
 
   const handleClear = () => {
     hapticWarning();
@@ -61,28 +57,49 @@ export function ConversationHistoryCard(): React.ReactElement {
             HỘI THOẠI TRỰC TIẾP
           </AppText>
         </View>
-        {isFlipped180 ? (
-          <View
+        <View style={styles.headerRightGroup}>
+          {isFlipped180 ? (
+            <View
+              style={[
+                styles.flipBadge,
+                {
+                  backgroundColor: highContrast ? theme.colors.bg : '#EFF6FF',
+                  borderColor: highContrast ? theme.colors.primary : 'transparent',
+                  borderWidth: highContrast ? 1 : 0,
+                },
+              ]}
+              testID="flip-180-badge"
+            >
+              <Ionicons name="sync" size={11} color={theme.colors.primary} />
+              <AppText variant="caption" weight="600" color={theme.colors.primary}>
+                180°
+              </AppText>
+            </View>
+          ) : null}
+
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Xem toàn bộ lịch sử giao tiếp"
+            testID="open-history-modal-btn"
+            hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
+            onPress={() => {
+              hapticLight();
+              setHistoryModalOpen(true);
+            }}
             style={[
-              styles.flipBadge,
+              styles.historyChipBtn,
               {
-                backgroundColor: highContrast ? theme.colors.bg : '#EFF6FF',
-                borderColor: highContrast ? theme.colors.primary : 'transparent',
-                borderWidth: highContrast ? 1 : 0,
+                backgroundColor: highContrast ? theme.colors.bg : '#F1F5F9',
+                borderColor: highContrast ? theme.colors.border : '#E2E8F0',
               },
             ]}
-            testID="flip-180-badge"
           >
-            <Ionicons name="sync" size={11} color={theme.colors.primary} />
-            <AppText variant="caption" weight="600" color={theme.colors.primary}>
-              Đang lật 180°
+            <Ionicons name="time-outline" size={14} color={theme.colors.primary} />
+            <AppText variant="caption" weight="700" color={theme.colors.primary}>
+              {history.length > 0 ? `Lịch sử (${history.length})` : 'Lịch sử'}
             </AppText>
-          </View>
-        ) : recentEntries.length > 0 ? (
-          <AppText variant="caption" color={theme.colors.textMuted} style={{ fontSize: 11 }}>
-            Chạm tin nhắn để đọc
-          </AppText>
-        ) : null}
+          </Pressable>
+        </View>
       </View>
 
       {/* Nội dung tin nhắn (lật nguyên khối để người đối diện đọc đúng thứ tự từ trên xuống) */}
@@ -178,39 +195,101 @@ export function ConversationHistoryCard(): React.ReactElement {
                     },
                   ]}
                 >
-                  <View style={styles.speakerTag}>
-                    <AppText
-                      variant="caption"
-                      weight="600"
-                      color={
-                        isMe
-                          ? theme.colors.primary
-                          : highContrast
-                            ? theme.colors.warning
-                            : '#B45309'
-                      }
+                  <View style={styles.speakerTagRow}>
+                    <View style={styles.speakerTag}>
+                      <AppText
+                        variant="caption"
+                        weight="600"
+                        numberOfLines={1}
+                        ellipsizeMode="tail"
+                        style={{ flexShrink: 1 }}
+                        color={
+                          isMe
+                            ? theme.colors.primary
+                            : highContrast
+                              ? theme.colors.warning
+                              : '#B45309'
+                        }
+                      >
+                        {isMe ? 'Tôi' : 'Người đối diện'}
+                      </AppText>
+                      <Ionicons
+                        name="volume-medium-outline"
+                        size={13}
+                        color={
+                          isMe
+                            ? theme.colors.primary
+                            : highContrast
+                              ? theme.colors.warning
+                              : '#B45309'
+                        }
+                      />
+                    </View>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Phóng to câu: ${item.text}`}
+                      testID={`history-bubble-expand-${idx}`}
+                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                      onPress={() => {
+                        hapticLight();
+                        setEnlargeTarget({ text: item.text, speaker: item.speaker });
+                      }}
+                      style={[
+                        styles.bubbleExpandBtn,
+                        {
+                          backgroundColor: highContrast
+                            ? theme.colors.bg
+                            : isMe
+                              ? '#DBEAFE'
+                              : '#FEF3C7',
+                        },
+                      ]}
                     >
-                      {isMe ? 'Tôi' : 'Người đối diện'}
-                    </AppText>
-                    <Ionicons
-                      name="volume-medium-outline"
-                      size={13}
-                      color={
-                        isMe
-                          ? theme.colors.primary
-                          : highContrast
-                            ? theme.colors.warning
-                            : '#B45309'
-                      }
-                    />
+                      <Ionicons
+                        name="expand-outline"
+                        size={13}
+                        color={
+                          isMe
+                            ? theme.colors.primary
+                            : highContrast
+                              ? theme.colors.warning
+                              : '#B45309'
+                        }
+                      />
+                      <AppText
+                        variant="caption"
+                        weight="700"
+                        color={
+                          isMe
+                            ? theme.colors.primary
+                            : highContrast
+                              ? theme.colors.warning
+                              : '#B45309'
+                        }
+                      >
+                        Phóng to
+                      </AppText>
+                    </Pressable>
                   </View>
                   <AppText
                     variant={isNewest ? 'subhead' : 'body'}
                     weight={isNewest ? '600' : '500'}
                     color={theme.colors.text}
+                    numberOfLines={3}
+                    ellipsizeMode="tail"
                   >
                     {item.text}
                   </AppText>
+                  {item.text.length > 90 ? (
+                    <AppText
+                      variant="caption"
+                      weight="600"
+                      color={theme.colors.primary}
+                      style={{ marginTop: 2 }}
+                    >
+                      Chạm "Phóng to" để xem trọn câu
+                    </AppText>
+                  ) : null}
                 </Pressable>
 
                 {/* Avatar Tôi (bên phải) */}
@@ -313,6 +392,8 @@ export function ConversationHistoryCard(): React.ReactElement {
             variant="caption"
             weight="600"
             numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.75}
             color={isFlipped180 ? theme.colors.primary : theme.colors.text}
           >
             {VI_STRINGS.communicate.flip180}
@@ -340,30 +421,8 @@ export function ConversationHistoryCard(): React.ReactElement {
           ]}
         >
           <Ionicons name="expand-outline" size={16} color={theme.colors.text} />
-          <AppText variant="caption" weight="600" numberOfLines={1}>
+          <AppText variant="caption" weight="600" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>
             Phóng to
-          </AppText>
-        </Pressable>
-
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={VI_STRINGS.communicate.replay}
-          testID="replay-btn"
-          disabled={!targetToReplay}
-          onPress={handleReplay}
-          style={({ pressed }) => [
-            styles.toolPill,
-            {
-              backgroundColor: theme.colors.surface,
-              borderColor: theme.colors.border,
-              borderRadius: theme.radii.subCard,
-              opacity: !targetToReplay ? 0.35 : pressed ? 0.8 : 1,
-            },
-          ]}
-        >
-          <Ionicons name="volume-medium-outline" size={16} color={theme.colors.text} />
-          <AppText variant="caption" weight="600" numberOfLines={1}>
-            {VI_STRINGS.communicate.replay}
           </AppText>
         </Pressable>
 
@@ -384,7 +443,7 @@ export function ConversationHistoryCard(): React.ReactElement {
           ]}
         >
           <Ionicons name="trash-outline" size={16} color={theme.colors.danger} />
-          <AppText variant="caption" weight="600" numberOfLines={1} color={theme.colors.danger}>
+          <AppText variant="caption" weight="600" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} color={theme.colors.danger}>
             {VI_STRINGS.communicate.clear}
           </AppText>
         </Pressable>
@@ -397,6 +456,11 @@ export function ConversationHistoryCard(): React.ReactElement {
         badgeBgColor={enlargeTarget?.speaker === 'other' ? '#FEF3C7' : '#EEF2FF'}
         badgeTextColor={enlargeTarget?.speaker === 'other' ? '#B45309' : theme.colors.primary}
         onClose={() => setEnlargeTarget(null)}
+      />
+
+      <ConversationHistoryModal
+        visible={historyModalOpen}
+        onClose={() => setHistoryModalOpen(false)}
       />
     </View>
   );
@@ -423,6 +487,21 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
+  },
+  headerRightGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  historyChipBtn: {
+    minHeight: 34,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+    borderWidth: 1,
   },
   flipBadge: {
     flexDirection: 'row',
@@ -490,11 +569,28 @@ const styles = StyleSheet.create({
   bubbleOther: {
     borderBottomLeftRadius: 4,
   },
-  speakerTag: {
+  speakerTagRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 6,
+    gap: 8,
+    marginBottom: 2,
+  },
+  speakerTag: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  bubbleExpandBtn: {
+    flexShrink: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
   },
   dialogueToolbar: {
     flexDirection: 'row',

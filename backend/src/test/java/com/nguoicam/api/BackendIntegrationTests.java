@@ -21,6 +21,7 @@ import com.nguoicam.api.library.LibraryPackRepository;
 import java.time.Instant;
 import java.util.Date;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -290,6 +291,132 @@ class BackendIntegrationTests {
     mockMvc.perform(get("/v1/library/packs"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$[?(@.id == 'hcm-core-v1')]").exists());
+  }
+
+  private String validTokenWithProfile(
+      String uid,
+      String email,
+      String name,
+      String signInProvider
+  ) throws Exception {
+    JWTClaimsSet claims = new JWTClaimsSet.Builder()
+        .subject(uid)
+        .issuer("https://securetoken.google.com/" + PROJECT_ID)
+        .audience(List.of(PROJECT_ID))
+        .claim("email", email)
+        .claim("name", name)
+        .claim("firebase", Map.of("sign_in_provider", signInProvider))
+        .issueTime(Date.from(Instant.now().minusSeconds(10)))
+        .expirationTime(Date.from(Instant.now().plusSeconds(600)))
+        .build();
+    SignedJWT signed = new SignedJWT(
+        new JWSHeader.Builder(JWSAlgorithm.RS256).keyID(TEST_RSA_KEY.getKeyID()).build(),
+        claims
+    );
+    signed.sign(new RSASSASigner(TEST_RSA_KEY));
+    return signed.serialize();
+  }
+
+  @Test
+  void profileEnrichmentExtendedSettingsAndHistoryEnforceUserIsolation() throws Exception {
+    String tokA = validTokenWithProfile(
+        "profile-a-" + UUID.randomUUID(),
+        "usera@example.com",
+        "Người dùng A",
+        "google.com"
+    );
+    String tokB = validTokenWithProfile(
+        "profile-b-" + UUID.randomUUID(),
+        "userb@example.com",
+        "Người dùng B",
+        "password"
+    );
+
+    mockMvc.perform(get("/v1/me").header("Authorization", "Bearer " + tokA))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.email").value("usera@example.com"))
+        .andExpect(jsonPath("$.displayName").value("Người dùng A"))
+        .andExpect(jsonPath("$.authProvider").value("google"));
+
+    mockMvc.perform(get("/v1/me").header("Authorization", "Bearer " + tokB))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.email").value("userb@example.com"))
+        .andExpect(jsonPath("$.authProvider").value("password"));
+
+    // Extended settings with voiceGender, SOS emergencyInfo, and opt-in syncHistoryEnabled
+    mockMvc.perform(put("/v1/settings")
+            .header("Authorization", "Bearer " + tokA)
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("""
+                {
+                  "fontLevel": 3,
+                  "highContrast": true,
+                  "speechRate": 1.0,
+                  "dominantHand": "right",
+                  "voiceGender": "male",
+                  "emergencyInfo": "Nhóm máu O, dị ứng penicillin",
+                  "syncHistoryEnabled": true
+                }
+                """))
+        .andExpect(status().isOk());
+
+    mockMvc.perform(get("/v1/settings").header("Authorization", "Bearer " + tokA))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.voiceGender").value("male"))
+        .andExpect(jsonPath("$.emergencyInfo").value("Nhóm máu O, dị ứng penicillin"))
+        .andExpect(jsonPath("$.syncHistoryEnabled").value(true));
+
+    // History sync for User A & User B with same client entryId -> strictly isolated per user
+    mockMvc.perform(post("/v1/history/sync")
+            .header("Authorization", "Bearer " + tokA)
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("""
+                {
+                  "items": [
+                    {"id": "shared-entry-1", "speaker": "me", "text": "Tôi cần bác sĩ", "createdAt": "2026-12-15T10:00:00Z"},
+                    {"id": "entry-a-2", "speaker": "other", "text": "Bạn đau ở đâu?", "createdAt": "2026-12-15T10:01:00Z"}
+                  ]
+                }
+                """))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.items.length()").value(2))
+        .andExpect(jsonPath("$.items[0].id").value("shared-entry-1"))
+        .andExpect(jsonPath("$.items[1].id").value("entry-a-2"));
+
+    mockMvc.perform(post("/v1/history/sync")
+            .header("Authorization", "Bearer " + tokB)
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("""
+                {
+                  "items": [
+                    {"id": "shared-entry-1", "speaker": "me", "text": "Của người B", "createdAt": "2026-12-15T10:05:00Z"}
+                  ]
+                }
+                """))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.items.length()").value(1))
+        .andExpect(jsonPath("$.items[0].text").value("Của người B"));
+
+    // User B deleting shared-entry-1 MUST NOT affect User A's shared-entry-1
+    mockMvc.perform(delete("/v1/history/shared-entry-1").header("Authorization", "Bearer " + tokB))
+        .andExpect(status().isNoContent());
+
+    mockMvc.perform(get("/v1/history").header("Authorization", "Bearer " + tokB))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.items.length()").value(0));
+
+    mockMvc.perform(get("/v1/history").header("Authorization", "Bearer " + tokA))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.items.length()").value(2))
+        .andExpect(jsonPath("$.items[0].text").value("Tôi cần bác sĩ"));
+
+    // User A clears own history
+    mockMvc.perform(delete("/v1/history").header("Authorization", "Bearer " + tokA))
+        .andExpect(status().isNoContent());
+
+    mockMvc.perform(get("/v1/history").header("Authorization", "Bearer " + tokA))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.items.length()").value(0));
   }
 }
 

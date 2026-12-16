@@ -4,12 +4,16 @@ import type {
   RemoteCardPage,
   RemoteSyncResponse,
 } from '../../features/cards/cardStore.ts';
-import type { DominantHand } from '../../core/store/systemStatus.ts';
+import type { DominantHand, VoiceGender } from '../../core/store/systemStatus.ts';
 import type { FontScaleLevel } from '../../core/theme/tokens.ts';
 
 export interface BackendProfile {
   id: string;
+  email?: string;
+  displayName?: string;
+  authProvider?: string;
   createdAt?: string;
+  lastSeenAt?: string;
 }
 
 export interface BackendSettingsPayload {
@@ -17,6 +21,20 @@ export interface BackendSettingsPayload {
   highContrast: boolean;
   speechRate: number;
   dominantHand: DominantHand;
+  voiceGender?: VoiceGender;
+  emergencyInfo?: string;
+  syncHistoryEnabled?: boolean;
+}
+
+export interface BackendHistoryItem {
+  id: string;
+  speaker: 'me' | 'other';
+  text: string;
+  createdAt: string;
+}
+
+export interface BackendHistoryListResponse {
+  items: BackendHistoryItem[];
 }
 
 export interface LibraryPackSummary {
@@ -70,6 +88,10 @@ export interface ApiSyncClient extends CardSyncTransport {
   deleteMe(): Promise<void>;
   getSettings(): Promise<BackendSettingsPayload>;
   putSettings(payload: BackendSettingsPayload): Promise<void>;
+  listHistory(limit?: number): Promise<BackendHistoryListResponse>;
+  syncHistory(items: BackendHistoryItem[]): Promise<BackendHistoryListResponse>;
+  deleteHistoryEntry(entryId: string): Promise<void>;
+  clearHistory(): Promise<void>;
   listLibraryPacks(): Promise<LibraryPackSummary[]>;
 }
 
@@ -140,6 +162,24 @@ export function createApiSyncClient(options: ApiSyncClientOptions): ApiSyncClien
     },
     putSettings(payload) {
       return requestJson<void>('/v1/settings', { method: 'PUT', body: payload });
+    },
+    listHistory(limit = 200) {
+      const safeLimit = Math.min(200, Math.max(1, Math.floor(limit)));
+      return requestJson<BackendHistoryListResponse>(`/v1/history?limit=${safeLimit}`);
+    },
+    syncHistory(items) {
+      return requestJson<BackendHistoryListResponse>('/v1/history/sync', {
+        method: 'POST',
+        body: { items },
+      });
+    },
+    deleteHistoryEntry(entryId) {
+      return requestJson<void>(`/v1/history/${encodeURIComponent(entryId)}`, {
+        method: 'DELETE',
+      });
+    },
+    clearHistory() {
+      return requestJson<void>('/v1/history', { method: 'DELETE' });
     },
     listLibraryPacks() {
       return requestJson<LibraryPackSummary[]>('/v1/library/packs', { auth: false });

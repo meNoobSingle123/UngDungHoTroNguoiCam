@@ -27,6 +27,17 @@ import {
   requestMicrophonePermission,
   type PermissionPairStatus,
 } from '../../src/features/camera/cameraPermissions.ts';
+import {
+  AccountAuthModal,
+  type AccountAuthMode,
+} from '../../src/features/auth/AccountAuthModal.tsx';
+import {
+  deleteAccountPermanently,
+  logoutAccount,
+  syncAccountDataNow,
+} from '../../src/features/auth/accountSyncService.ts';
+import type { LogoutSyncChoice } from '../../src/features/cards/cardStore.ts';
+import { ConversationHistoryModal } from '../../src/features/communicate/ConversationHistoryModal.tsx';
 import { OnboardingModal } from '../../src/features/onboarding/OnboardingModal.tsx';
 import { SosButton } from '../../src/features/sos/SosButton.tsx';
 
@@ -46,7 +57,11 @@ export default function SettingsTab(): React.ReactElement {
   const history = useSystemStore((s) => s.history);
   const accountEnabled = useSystemStore((s) => s.accountEnabled);
   const userAccount = useSystemStore((s) => s.userAccount);
+  const syncHistoryEnabled = useSystemStore((s) => s.syncHistoryEnabled);
   const isSyncing = useCardsStore((s) => s.isSyncing);
+  const lastSyncAtMs = useCardsStore((s) => s.lastSyncAtMs);
+  const syncError = useCardsStore((s) => s.syncError);
+  const getPendingOutboxCount = useCardsStore((s) => s.getPendingOutboxCount);
 
   const setFontLevel = useSystemStore((s) => s.setFontLevel);
   const setHighContrast = useSystemStore((s) => s.setHighContrast);
@@ -54,12 +69,21 @@ export default function SettingsTab(): React.ReactElement {
   const setVoiceGender = useSystemStore((s) => s.setVoiceGender);
   const setDominantHand = useSystemStore((s) => s.setDominantHand);
   const setEmergencyInfo = useSystemStore((s) => s.setEmergencyInfo);
+  const setSyncHistoryEnabled = useSystemStore((s) => s.setSyncHistoryEnabled);
   const setStatusLight = useSystemStore((s) => s.setStatusLight);
   const clearHistory = useSystemStore((s) => s.clearHistory);
 
   const [voiceStatus, setVoiceStatus] = useState<string>('');
   const [checkingVoice, setCheckingVoice] = useState(false);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [authModalMode, setAuthModalMode] = useState<AccountAuthMode>('login');
+  const [accountMessage, setAccountMessage] = useState<string | null>(null);
+  const [accountError, setAccountError] = useState<string | null>(null);
+  const [accountBusy, setAccountBusy] = useState(false);
+  const [logoutSheetOpen, setLogoutSheetOpen] = useState(false);
+  const [confirmDeleteAccount, setConfirmDeleteAccount] = useState(false);
   const permissionState = useSystemStore((s) => s.permissionState);
   const [micPermissionState, setMicPermissionState] = useState<PermissionCheckState>('unknown');
 
@@ -76,7 +100,7 @@ export default function SettingsTab(): React.ReactElement {
       }
     });
     return () => {
-      appSub.remove();
+      appSub?.remove();
     };
   }, [refreshDevicePermissions]);
 
@@ -114,12 +138,80 @@ export default function SettingsTab(): React.ReactElement {
     );
   };
 
+  const openAuthModal = (mode: AccountAuthMode) => {
+    hapticLight();
+    setAccountError(null);
+    setAccountMessage(null);
+    setAuthModalMode(mode);
+    setAuthModalOpen(true);
+  };
+
+  const handleSyncNow = async () => {
+    if (accountBusy || isSyncing) return;
+    hapticLight();
+    setAccountBusy(true);
+    setAccountError(null);
+    setAccountMessage(null);
+    try {
+      await syncAccountDataNow({ includeExistingLocalCards: true });
+      setAccountMessage('Đã đồng bộ thẻ, cài đặt và SOS lên tài khoản.');
+    } catch (err) {
+      setAccountError(err instanceof Error ? err.message : 'Đồng bộ chưa thành công.');
+    } finally {
+      setAccountBusy(false);
+    }
+  };
+
+  const handleLogoutChoice = async (choice: LogoutSyncChoice) => {
+    if (accountBusy) return;
+    hapticWarning();
+    setAccountBusy(true);
+    setAccountError(null);
+    setAccountMessage(null);
+    try {
+      await logoutAccount(choice);
+      setLogoutSheetOpen(false);
+      setConfirmDeleteAccount(false);
+      setAccountMessage('Đã đăng xuất và chuyển sang chế độ Khách.');
+    } catch (err) {
+      setAccountError(err instanceof Error ? err.message : 'Không thể đăng xuất lúc này.');
+    } finally {
+      setAccountBusy(false);
+    }
+  };
+
+  const handleDeleteAccount = async () => {
+    if (accountBusy) return;
+    hapticWarning();
+    setAccountBusy(true);
+    setAccountError(null);
+    setAccountMessage(null);
+    try {
+      await deleteAccountPermanently();
+      setConfirmDeleteAccount(false);
+      setLogoutSheetOpen(false);
+      setAccountMessage('Đã xóa tài khoản và dữ liệu đám mây vĩnh viễn.');
+    } catch (err) {
+      setAccountError(err instanceof Error ? err.message : 'Không thể xóa tài khoản lúc này.');
+    } finally {
+      setAccountBusy(false);
+    }
+  };
+
+  const formatLastSync = (tMs: number | null): string => {
+    if (!tMs) return '';
+    const d = new Date(tMs);
+    const hh = String(d.getHours()).padStart(2, '0');
+    const mm = String(d.getMinutes()).padStart(2, '0');
+    return `Cập nhật lúc ${hh}:${mm}`;
+  };
+
   return (
     <SafeAreaView
       edges={['top']}
       style={[styles.root, { backgroundColor: highContrast ? theme.colors.bg : '#F8FAFC' }]}
     >
-      <TopBar title={VI_STRINGS.tabs.settings} />
+      <TopBar title={VI_STRINGS.tabs.settings} showSos={false} />
 
       <ScrollView
         contentContainerStyle={styles.scrollContent}
@@ -613,6 +705,21 @@ export default function SettingsTab(): React.ReactElement {
               </View>
               <Pressable
                 accessibilityRole="button"
+                accessibilityLabel="Xem lịch sử giao tiếp"
+                testID="settings-view-history-btn"
+                onPress={() => {
+                  hapticLight();
+                  setHistoryOpen(true);
+                }}
+                style={styles.textActionBtn}
+              >
+                <Ionicons name="eye-outline" size={16} color={theme.colors.primary} />
+                <AppText variant="caption" weight="600" color={theme.colors.primary}>
+                  Xem
+                </AppText>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
                 accessibilityLabel={VI_STRINGS.settings.clearHistoryButton}
                 testID="settings-clear-history-btn"
                 disabled={history.length === 0}
@@ -632,7 +739,7 @@ export default function SettingsTab(): React.ReactElement {
               </Pressable>
             </View>
 
-            {/* Đồng bộ Google & Phiên đăng nhập */}
+            {/* Tài khoản (Khách · Email · Google OAuth) & Đồng bộ đám mây */}
             {isSyncing ? (
               <LoadingBanner
                 testID="settings-syncing-banner"
@@ -643,42 +750,350 @@ export default function SettingsTab(): React.ReactElement {
             <View
               testID="settings-cloud-sync-box"
               style={[
-                styles.offlineBanner,
+                styles.accountSectionBox,
                 { borderTopColor: highContrast ? theme.colors.border : '#F1F5F9' },
               ]}
             >
-              <Ionicons
-                name={userAccount.isLoggedIn ? 'cloud-done-outline' : 'shield-checkmark-outline'}
-                size={18}
-                color={userAccount.isLoggedIn ? theme.colors.primary : theme.colors.success}
-              />
-              <View style={{ flex: 1, gap: 2 }}>
-                <AppText variant="caption" weight="600" color={theme.colors.text}>
-                  {accountEnabled && userAccount.isLoggedIn
-                    ? `Đã kết nối: ${userAccount.email ?? userAccount.displayName ?? 'Google'}`
-                    : VI_STRINGS.settings.accountGuestTitle}
-                </AppText>
-                <AppText variant="caption" weight="500" color={theme.colors.textMuted}>
-                  {accountEnabled
-                    ? 'Tự giữ phiên đăng nhập và đồng bộ thẻ, cài đặt sang máy khác.'
-                    : `${VI_STRINGS.settings.accountGuestDesc} Tính năng đồng bộ tài khoản qua máy mới sẽ bổ sung sau.`}
-                </AppText>
+              <View style={styles.accountHeaderRow}>
+                <View
+                  style={[
+                    styles.accountAvatar,
+                    {
+                      backgroundColor:
+                        accountEnabled && userAccount.isLoggedIn
+                          ? theme.colors.primary
+                          : highContrast
+                            ? theme.colors.bg
+                            : '#EFF6FF',
+                    },
+                  ]}
+                >
+                  <Ionicons
+                    name={
+                      accountEnabled && userAccount.isLoggedIn
+                        ? userAccount.provider === 'google'
+                          ? 'logo-google'
+                          : 'person'
+                        : 'shield-checkmark-outline'
+                    }
+                    size={18}
+                    color={
+                      accountEnabled && userAccount.isLoggedIn
+                        ? theme.colors.onPrimary
+                        : theme.colors.primary
+                    }
+                  />
+                </View>
+
+                <View style={{ flex: 1, gap: 2 }}>
+                  <AppText variant="caption" weight="700" color={theme.colors.text}>
+                    {accountEnabled && userAccount.isLoggedIn
+                      ? userAccount.displayName || userAccount.email || 'Tài khoản HandTalk'
+                      : VI_STRINGS.settings.accountGuestTitle}
+                  </AppText>
+                  <AppText variant="caption" weight="500" color={theme.colors.textMuted}>
+                    {accountEnabled && userAccount.isLoggedIn
+                      ? `${userAccount.email ?? ''}${lastSyncAtMs ? ` · ${formatLastSync(lastSyncAtMs)}` : ''}`
+                      : accountEnabled
+                        ? 'Dùng miễn phí không cần tài khoản. Đăng nhập để sao lưu thẻ, cài đặt và SOS sang máy mới.'
+                        : `${VI_STRINGS.settings.accountGuestDesc} Tính năng đồng bộ tài khoản qua máy mới sẽ bật khi kết nối máy chủ.`}
+                  </AppText>
+                </View>
+
+                <View
+                  style={[
+                    styles.offlinePill,
+                    {
+                      backgroundColor:
+                        accountEnabled && userAccount.isLoggedIn
+                          ? highContrast
+                            ? theme.colors.bg
+                            : '#ECFDF5'
+                          : highContrast
+                            ? theme.colors.bg
+                            : '#F1F5F9',
+                      borderColor:
+                        accountEnabled && userAccount.isLoggedIn
+                          ? theme.colors.success
+                          : highContrast
+                            ? theme.colors.border
+                            : '#E2E8F0',
+                    },
+                  ]}
+                >
+                  <AppText
+                    variant="caption"
+                    weight="700"
+                    color={
+                      accountEnabled && userAccount.isLoggedIn
+                        ? theme.colors.success
+                        : theme.colors.textMuted
+                    }
+                  >
+                    {accountEnabled && userAccount.isLoggedIn
+                      ? userAccount.syncStatus === 'synced'
+                        ? 'Đã đồng bộ'
+                        : 'Chờ mạng'
+                      : VI_STRINGS.settings.accountOfflineBadge}
+                  </AppText>
+                </View>
               </View>
-              <View
-                style={[
-                  styles.offlinePill,
-                  {
-                    backgroundColor: highContrast ? theme.colors.bg : '#F1F5F9',
-                    borderColor: highContrast ? theme.colors.border : '#E2E8F0',
-                  },
-                ]}
-              >
-                <AppText variant="caption" weight="600" color={theme.colors.textMuted}>
-                  {accountEnabled && userAccount.isLoggedIn
-                    ? 'Đã đồng bộ'
-                    : VI_STRINGS.settings.accountOfflineBadge}
+
+              {accountMessage ? (
+                <AppText variant="caption" weight="600" color={theme.colors.success}>
+                  {accountMessage}
                 </AppText>
-              </View>
+              ) : null}
+
+              {accountError || syncError ? (
+                <AppText variant="caption" weight="600" color={theme.colors.danger}>
+                  {accountError ?? syncError}
+                </AppText>
+              ) : null}
+
+              {accountEnabled && !userAccount.isLoggedIn ? (
+                <View style={styles.accountButtonsRow}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Đăng nhập tài khoản"
+                    testID="settings-open-login-btn"
+                    onPress={() => openAuthModal('login')}
+                    style={[
+                      styles.accountPrimaryBtn,
+                      { backgroundColor: theme.colors.primary },
+                    ]}
+                  >
+                    <Ionicons name="log-in-outline" size={17} color={theme.colors.onPrimary} />
+                    <AppText variant="caption" weight="700" color={theme.colors.onPrimary}>
+                      Đăng nhập
+                    </AppText>
+                  </Pressable>
+
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Đăng ký tài khoản mới"
+                    testID="settings-open-register-btn"
+                    onPress={() => openAuthModal('register')}
+                    style={[
+                      styles.accountSecondaryBtn,
+                      {
+                        backgroundColor: highContrast ? theme.colors.bg : '#F8FAFC',
+                        borderColor: theme.colors.primary,
+                      },
+                    ]}
+                  >
+                    <Ionicons name="person-add-outline" size={16} color={theme.colors.primary} />
+                    <AppText variant="caption" weight="700" color={theme.colors.primary}>
+                      Đăng ký
+                    </AppText>
+                  </Pressable>
+                </View>
+              ) : null}
+
+              {accountEnabled && userAccount.isLoggedIn ? (
+                <View style={styles.accountLoggedInControls}>
+                  {/* Công tắc riêng tư: đồng bộ lịch sử hội thoại */}
+                  <View style={styles.switchRow}>
+                    <View style={{ flex: 1, gap: 2 }}>
+                      <AppText variant="caption" weight="700" color={theme.colors.text}>
+                        Sao lưu lịch sử hội thoại
+                      </AppText>
+                      <AppText variant="caption" color={theme.colors.textMuted}>
+                        Tắt để chỉ giữ lịch sử trên máy này. Bật để đồng bộ tối đa 200 câu gần nhất.
+                      </AppText>
+                    </View>
+                    <Switch
+                      testID="settings-sync-history-switch"
+                      value={syncHistoryEnabled}
+                      onValueChange={(val) => {
+                        hapticLight();
+                        setSyncHistoryEnabled(val);
+                      }}
+                      trackColor={{ false: '#CBD5E1', true: theme.colors.primary }}
+                      thumbColor="#FFFFFF"
+                    />
+                  </View>
+
+                  <View style={styles.accountButtonsRow}>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Đồng bộ dữ liệu ngay"
+                      testID="settings-sync-now-btn"
+                      disabled={accountBusy || isSyncing}
+                      onPress={() => void handleSyncNow()}
+                      style={[
+                        styles.accountPrimaryBtn,
+                        {
+                          backgroundColor: theme.colors.primary,
+                          opacity: accountBusy || isSyncing ? 0.7 : 1,
+                        },
+                      ]}
+                    >
+                      {accountBusy ? (
+                        <ActivityIndicator size="small" color={theme.colors.onPrimary} />
+                      ) : (
+                        <Ionicons name="sync-outline" size={16} color={theme.colors.onPrimary} />
+                      )}
+                      <AppText variant="caption" weight="700" color={theme.colors.onPrimary}>
+                        Đồng bộ ngay
+                      </AppText>
+                    </Pressable>
+
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Đăng xuất tài khoản"
+                      testID="settings-logout-btn"
+                      disabled={accountBusy}
+                      onPress={() => {
+                        hapticLight();
+                        setConfirmDeleteAccount(false);
+                        setLogoutSheetOpen((prev) => !prev);
+                      }}
+                      style={[
+                        styles.accountSecondaryBtn,
+                        {
+                          backgroundColor: highContrast ? theme.colors.bg : '#F8FAFC',
+                          borderColor: theme.colors.border,
+                        },
+                      ]}
+                    >
+                      <Ionicons name="log-out-outline" size={16} color={theme.colors.text} />
+                      <AppText variant="caption" weight="700" color={theme.colors.text}>
+                        Đăng xuất
+                      </AppText>
+                    </Pressable>
+                  </View>
+
+                  {/* 3 lựa chọn an toàn khi Đăng xuất */}
+                  {logoutSheetOpen ? (
+                    <View
+                      testID="settings-logout-choices"
+                      style={[
+                        styles.accountConfirmBox,
+                        {
+                          backgroundColor: highContrast ? theme.colors.bg : '#F8FAFC',
+                          borderColor: theme.colors.border,
+                        },
+                      ]}
+                    >
+                      <AppText variant="caption" weight="700" color={theme.colors.text}>
+                        Chọn cách xử lý thẻ trên máy trước khi đăng xuất
+                        {getPendingOutboxCount() > 0
+                          ? ` (${getPendingOutboxCount()} thay đổi chưa đồng bộ)`
+                          : ''}:
+                      </AppText>
+                      <Pressable
+                        accessibilityRole="button"
+                        testID="logout-choice-sync"
+                        onPress={() => void handleLogoutChoice('sync_then_logout')}
+                        style={[styles.logoutOptionBtn, { backgroundColor: theme.colors.primary }]}
+                      >
+                        <AppText variant="caption" weight="700" color={theme.colors.onPrimary}>
+                          Đồng bộ lên máy chủ rồi đăng xuất
+                        </AppText>
+                      </Pressable>
+                      <Pressable
+                        accessibilityRole="button"
+                        testID="logout-choice-keep"
+                        onPress={() => void handleLogoutChoice('keep_local')}
+                        style={[
+                          styles.logoutOptionBtn,
+                          {
+                            backgroundColor: highContrast ? theme.colors.surface : '#FFFFFF',
+                            borderWidth: 1,
+                            borderColor: theme.colors.border,
+                          },
+                        ]}
+                      >
+                        <AppText variant="caption" weight="700" color={theme.colors.text}>
+                          Đăng xuất, giữ lại thẻ trên máy (chế độ Khách)
+                        </AppText>
+                      </Pressable>
+                      <Pressable
+                        accessibilityRole="button"
+                        testID="logout-choice-discard"
+                        onPress={() => void handleLogoutChoice('discard_unsynced')}
+                        style={[
+                          styles.logoutOptionBtn,
+                          {
+                            backgroundColor: highContrast ? theme.colors.surface : '#FEF2F2',
+                            borderWidth: 1,
+                            borderColor: theme.colors.danger,
+                          },
+                        ]}
+                      >
+                        <AppText variant="caption" weight="700" color={theme.colors.danger}>
+                          Đăng xuất và xóa thẻ cá nhân trên máy này
+                        </AppText>
+                      </Pressable>
+                    </View>
+                  ) : null}
+
+                  {/* Xóa tài khoản vĩnh viễn */}
+                  {!confirmDeleteAccount ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Xóa tài khoản vĩnh viễn"
+                      testID="settings-delete-account-btn"
+                      onPress={() => {
+                        hapticWarning();
+                        setLogoutSheetOpen(false);
+                        setConfirmDeleteAccount(true);
+                      }}
+                      style={styles.deleteAccountLink}
+                    >
+                      <AppText variant="caption" weight="600" color={theme.colors.danger}>
+                        Xóa tài khoản & dữ liệu đám mây
+                      </AppText>
+                    </Pressable>
+                  ) : (
+                    <View
+                      testID="settings-delete-account-confirm"
+                      style={[
+                        styles.accountConfirmBox,
+                        {
+                          backgroundColor: highContrast ? theme.colors.bg : '#FEF2F2',
+                          borderColor: theme.colors.danger,
+                        },
+                      ]}
+                    >
+                      <AppText variant="caption" weight="700" color={theme.colors.danger}>
+                        Xóa vĩnh viễn tài khoản, thẻ và lịch sử trên máy chủ? Thao tác này không thể hoàn tác.
+                      </AppText>
+                      <View style={styles.accountButtonsRow}>
+                        <Pressable
+                          accessibilityRole="button"
+                          onPress={() => setConfirmDeleteAccount(false)}
+                          style={[
+                            styles.accountSecondaryBtn,
+                            {
+                              backgroundColor: highContrast ? theme.colors.surface : '#FFFFFF',
+                              borderColor: theme.colors.border,
+                            },
+                          ]}
+                        >
+                          <AppText variant="caption" weight="700" color={theme.colors.text}>
+                            Hủy
+                          </AppText>
+                        </Pressable>
+                        <Pressable
+                          accessibilityRole="button"
+                          testID="settings-delete-account-confirm-btn"
+                          onPress={() => void handleDeleteAccount()}
+                          style={[
+                            styles.accountPrimaryBtn,
+                            { backgroundColor: theme.colors.danger },
+                          ]}
+                        >
+                          <AppText variant="caption" weight="700" color={theme.colors.onDanger}>
+                            Xóa vĩnh viễn
+                          </AppText>
+                        </Pressable>
+                      </View>
+                    </View>
+                  )}
+                </View>
+              ) : null}
             </View>
 
             {/* Quyền riêng tư & Thiết bị */}
@@ -867,6 +1282,21 @@ export default function SettingsTab(): React.ReactElement {
         visible={onboardingOpen}
         onClose={() => setOnboardingOpen(false)}
       />
+
+      <ConversationHistoryModal
+        visible={historyOpen}
+        onClose={() => setHistoryOpen(false)}
+      />
+
+      <AccountAuthModal
+        visible={authModalOpen}
+        initialMode={authModalMode}
+        onClose={() => setAuthModalOpen(false)}
+        onSuccess={() => {
+          setAccountError(null);
+          setAccountMessage('Đăng nhập và đồng bộ dữ liệu thành công.');
+        }}
+      />
     </SafeAreaView>
   );
 }
@@ -1036,13 +1466,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     borderRadius: 10,
   },
-  offlineBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingTop: 10,
-    borderTopWidth: 1,
-  },
   offlinePill: {
     paddingHorizontal: 8,
     paddingVertical: 4,
@@ -1080,5 +1503,68 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: 12,
+  },
+  accountSectionBox: {
+    borderTopWidth: 1,
+    paddingTop: 12,
+    gap: 10,
+  },
+  accountHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  accountAvatar: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  accountButtonsRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  accountPrimaryBtn: {
+    flex: 1,
+    minHeight: 46,
+    borderRadius: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+  },
+  accountSecondaryBtn: {
+    flex: 1,
+    minHeight: 46,
+    borderRadius: 14,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+  },
+  accountLoggedInControls: {
+    gap: 10,
+  },
+  accountConfirmBox: {
+    padding: 12,
+    borderRadius: 14,
+    borderWidth: 1,
+    gap: 8,
+  },
+  logoutOptionBtn: {
+    minHeight: 44,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  deleteAccountLink: {
+    alignSelf: 'center',
+    paddingVertical: 6,
   },
 });

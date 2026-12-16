@@ -13,7 +13,10 @@ import com.facebook.react.defaults.DefaultNewArchitectureEntryPoint
 
 import expo.modules.ApplicationLifecycleDispatcher
 import expo.modules.ExpoReactHostFactory
+import com.nguoicam.app.auth.GoogleAuthPackage
 import com.nguoicam.app.recognizer.SignRecognizerPackage
+import com.nguoicam.app.speech.SignSpeechRecognizerPackage
+import com.nguoicam.app.video.SignVideoPackage
 
 class MainApplication : Application(), ReactApplication {
 
@@ -25,6 +28,9 @@ class MainApplication : Application(), ReactApplication {
           // Packages that cannot be autolinked yet can be added manually here, for example:
           // add(MyReactNativePackage())
           add(SignRecognizerPackage())
+          add(GoogleAuthPackage())
+          add(SignVideoPackage())
+          add(SignSpeechRecognizerPackage())
         }
     )
   }

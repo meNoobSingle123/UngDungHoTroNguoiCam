@@ -4,6 +4,7 @@ import { Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { VI_STRINGS } from '../../src/core/i18n/vi.ts';
+import { useSystemStore } from '../../src/core/store/systemStatus.ts';
 import { useAppTheme } from '../../src/core/theme/ThemeProvider.tsx';
 
 type IoniconsName = React.ComponentProps<typeof Ionicons>['name'];
@@ -11,11 +12,16 @@ type IoniconsName = React.ComponentProps<typeof Ionicons>['name'];
 export default function TabsLayout(): React.ReactElement {
   const theme = useAppTheme();
   const highContrast = theme.isHighContrast;
+  const fontLevel = useSystemStore((s) => s.fontLevel);
   const insets = useSafeAreaInsets();
   const tabBottomOffset = Math.max(12, insets.bottom + 8);
+  const isLargeFont = fontLevel === 'large' || fontLevel === 'max';
+  const tabHeight = isLargeFont ? 76 : 70;
+  const tabIconSize = isLargeFont ? 23 : 21;
+  const tabLabelSize = isLargeFont ? 13 : 12;
 
   const renderIcon = (focusedIcon: IoniconsName, defaultIcon: IoniconsName) =>
-    ({ focused, size }: { focused: boolean; size: number }) => {
+    ({ focused }: { focused: boolean; size: number }) => {
       const iconColor = focused
         ? highContrast
           ? '#000000'
@@ -33,7 +39,7 @@ export default function TabsLayout(): React.ReactElement {
         >
           <Ionicons
             name={focused ? focusedIcon : defaultIcon}
-            size={size ? Math.min(size, 20) : 20}
+            size={tabIconSize}
             color={iconColor}
           />
         </View>
@@ -52,16 +58,18 @@ export default function TabsLayout(): React.ReactElement {
         },
         tabBarActiveTintColor: theme.colors.primary,
         tabBarInactiveTintColor: theme.colors.textMuted,
+        tabBarAllowFontScaling: false,
         tabBarStyle: [
           styles.floatingBar,
           {
+            height: tabHeight,
             bottom: tabBottomOffset,
             backgroundColor: highContrast ? theme.colors.surface : '#FFFFFF',
             borderColor: highContrast ? theme.colors.border : 'rgba(226, 232, 240, 0.8)',
           },
         ],
         tabBarItemStyle: styles.tabItem,
-        tabBarLabelStyle: styles.tabLabel,
+        tabBarLabelStyle: [styles.tabLabel, { fontSize: tabLabelSize }],
       }}
     >
       <Tabs.Screen

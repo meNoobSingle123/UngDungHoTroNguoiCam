@@ -7,8 +7,10 @@ import hashlib
 import json
 from pathlib import Path
 import sys
-from typing import Dict, List, Tuple
+import tempfile
+from typing import Any, Dict, List, Sequence, Tuple
 import unicodedata
+import zipfile
 
 import numpy as np
 
@@ -75,17 +77,37 @@ def is_solid_flash_frame(bgr: np.ndarray, min_std: float = 4.0) -> bool:
     return float(np.std(bgr)) < min_std
 
 
+def _build_oov_exclude_substrings(
+    gloss_map: Dict[str, str],
+    excluded_northern: Sequence[str] = ("Giúp",),
+) -> Tuple[str, ...]:
+    tokens = set(_VSL_V2_OOV_EXCLUDE_SUBSTRINGS)
+    for g in list(gloss_map.keys()) + list(excluded_northern):
+        norm = unicodedata.normalize("NFC", g).strip().lower()
+        if norm:
+            tokens.add(norm)
+    return tuple(sorted(tokens))
+
+
 def collect_vsl_v2_jobs(
     vsl_v2_dir: Path,
     label_to_idx: Dict[str, int],
     oov_none_limit: int = 240,
+    gloss_map: Dict[str, str] | None = None,
+    excluded_northern: Sequence[str] = ("Giúp",),
+    dialect_audit: Dict[str, Any] | None = None,
 ) -> List[Tuple[str, str, Path, str, str]]:
-    """Collect 15 target words + split-safe OOV `none` samples from Kaggle `frame_splited`."""
+    """Collect target Southern VSL words + split-safe OOV `none` samples from Kaggle `frame_splited`."""
     jobs: List[Tuple[str, str, Path, str, str]] = []
     if not vsl_v2_dir.exists():
         return jobs
 
-    norm_map = {unicodedata.normalize("NFC", k): v for k, v in VSL_V2_GLOSS_TO_WORD.items()}
+    active_gloss_map = gloss_map if gloss_map else VSL_V2_GLOSS_TO_WORD
+    norm_map = {unicodedata.normalize("NFC", k): v for k, v in active_gloss_map.items()}
+    excluded_norm = {unicodedata.normalize("NFC", x).strip().lower() for x in excluded_northern}
+    oov_exclude = _build_oov_exclude_substrings(active_gloss_map, excluded_northern)
+    excluded_found: set[str] = set()
+
     train_oov_cap = max(0, int(round(oov_none_limit * 0.8)))
     test_oov_cap = max(0, oov_none_limit - train_oov_cap)
 
@@ -99,6 +121,11 @@ def collect_vsl_v2_jobs(
 
         for gdir in sorted(p for p in split_dir.iterdir() if p.is_dir()):
             gloss_nfc = unicodedata.normalize("NFC", gdir.name).strip()
+            low = gloss_nfc.lower()
+            if low in excluded_norm:
+                excluded_found.add(gloss_nfc)
+                continue
+
             wid = norm_map.get(gloss_nfc)
             vids = sorted(
                 v for v in gdir.iterdir() if v.is_file() and v.suffix.lower() in VIDEO_EXTS
@@ -111,8 +138,7 @@ def collect_vsl_v2_jobs(
                     rel_id = f"{split_hint}/{wid}/{vp.name}"
                     jobs.append((signer_id, wid, vp, rel_id, split_hint))
             else:
-                low = gloss_nfc.lower()
-                if any(sub in low for sub in _VSL_V2_OOV_EXCLUDE_SUBSTRINGS):
+                if any(sub in low for sub in oov_exclude):
                     continue
                 for vp in vids[:2]:
                     rel_id = f"{split_hint}/none/{gdir.name}__{vp.name}"
@@ -128,7 +154,96 @@ def collect_vsl_v2_jobs(
             for _, vp, rel_id in chosen:
                 jobs.append((signer_id, "none", vp, rel_id, split_hint))
 
+    if dialect_audit is not None:
+        dialect_audit["excludedNorthernGlossesFound"] = sorted(excluded_found)
+        dialect_audit["mappedTargetGlossCount"] = len(norm_map)
+
     return jobs
+
+
+def collect_vsl400_zip_entries(
+    zip_path: Path,
+    label_to_idx: Dict[str, int],
+    gloss_map: Dict[str, str],
+    allowed_views: Sequence[str] = ("front_view", "left_view", "right_view"),
+    max_per_word_per_view: int = 24,
+) -> List[Tuple[str, str, str, str, str]]:
+    """Inspect a VSL400 Drive Part_k.zip without full extraction and pick matching target-word clips.
+
+    Returns tuples of `(signer_id, word_id, member_name, rel_id, split_hint)` where `split_hint`
+    is `vsl2_train` so extra angled views strictly augment Training without leaking into Test.
+    """
+    norm_map = {unicodedata.normalize("NFC", k).strip(): v for k, v in gloss_map.items()}
+    allowed_set = {v.lower() for v in allowed_views}
+    selected: List[Tuple[str, str, str, str, str]] = []
+    per_bucket: Dict[Tuple[str, str], int] = {}
+
+    with zipfile.ZipFile(zip_path, "r") as zf:
+        names = zf.namelist()
+        # Try JSON metadata manifests first (front_view.json, left_view.json, right_view.json)
+        json_entries: Dict[str, Tuple[str, str, str]] = {}
+        for name in names:
+            if not name.lower().endswith(".json"):
+                continue
+            stem = Path(name).stem.lower()
+            if allowed_set and stem not in allowed_set and "view" in stem:
+                continue
+            try:
+                raw = json.loads(zf.read(name).decode("utf-8"))
+            except Exception:
+                continue
+            rows = raw if isinstance(raw, list) else raw.get("annotations", raw.get("samples", []))
+            if not isinstance(rows, list):
+                continue
+            for item in rows:
+                if not isinstance(item, dict):
+                    continue
+                gloss = unicodedata.normalize(
+                    "NFC", str(item.get("gloss", item.get("label", item.get("word", "")))).strip()
+                )
+                wid = norm_map.get(gloss)
+                if not wid or wid not in label_to_idx:
+                    continue
+                vid_name = str(item.get("video", item.get("filename", item.get("file", "")))).strip()
+                if not vid_name:
+                    continue
+                signer = str(item.get("signer_id", item.get("signer", "vsl400_drive"))).strip() or "vsl400_drive"
+                json_entries[Path(vid_name).name] = (wid, stem, signer)
+
+        for member in sorted(names):
+            if member.endswith("/"):
+                continue
+            p = Path(member)
+            if p.suffix.lower() not in VIDEO_EXTS:
+                continue
+            parts_lower = [pt.lower() for pt in p.parts]
+            view_tag = next((v for v in ("left_view", "right_view", "front_view") if v in parts_lower), "front_view")
+            if allowed_set and view_tag not in allowed_set:
+                continue
+
+            wid = None
+            signer_id = f"vsl400_{view_tag}"
+            if p.name in json_entries:
+                wid, view_tag, raw_signer = json_entries[p.name]
+                signer_id = f"vsl400_{raw_signer}"
+            else:
+                # Fallback: check parent folder name against gloss_map
+                for parent in reversed(p.parts[:-1]):
+                    cand = unicodedata.normalize("NFC", parent).strip()
+                    if cand in norm_map and norm_map[cand] in label_to_idx:
+                        wid = norm_map[cand]
+                        break
+
+            if not wid:
+                continue
+            bucket = (wid, view_tag)
+            if per_bucket.get(bucket, 0) >= max_per_word_per_view:
+                continue
+            per_bucket[bucket] = per_bucket.get(bucket, 0) + 1
+            rel_id = f"vsl400_{zip_path.stem}/{view_tag}/{wid}/{p.name}"
+            selected.append((signer_id, wid, member, rel_id, "vsl2_train"))
+
+    return selected
 
 
 def file_sha256(path: Path) -> str:
@@ -250,6 +365,9 @@ def main() -> None:
     parser.add_argument("--raw-dir", default="", help="Optional self-recorded root structured as <signer_id>/<word_id>/*.mp4")
     parser.add_argument("--vsl-v2-dir", default="", help="Optional Kaggle vsl-v2 frame_splited folder containing train/ and test/")
     parser.add_argument("--vsl2-oov-none", type=int, default=240, help="Max non-target clips from vsl-v2 sampled into `none`")
+    parser.add_argument("--vsl400-zip-dir", default="", help="Optional folder containing VSL400 Drive Part_*.zip archives for streaming multi-view extraction")
+    parser.add_argument("--vsl400-views", default="left_view,right_view,front_view", help="Comma-separated VSL400 views to include from zip archives")
+    parser.add_argument("--vsl400-max-per-word-view", type=int, default=20, help="Max clips per (word, view) streamed from VSL400 zip archives")
     parser.add_argument("--out-npz", required=True, help="Output .npz path")
     parser.add_argument("--hand-model", required=True, help="Path to hand_landmarker.task")
     parser.add_argument("--pose-model", required=True, help="Path to pose_landmarker_lite.task")
@@ -312,13 +430,43 @@ def main() -> None:
                     if vpath.is_file() and vpath.suffix.lower() in VIDEO_EXTS:
                         _enqueue_job(signer_id, wid, vpath, f"{signer_id}/{wid}/{vpath.name}", "")
 
+    gloss_map: Dict[str, str] = dict(cfg.get("glossMap", VSL_V2_GLOSS_TO_WORD))
+    excluded_northern: List[str] = list(cfg.get("excludedNorthernGlosses", ["Giúp"]))
+    dialect_audit: Dict[str, Any] = {
+        "dialect": cfg.get("dialect", "HCM"),
+        "dialectNote": cfg.get("dialectNote", ""),
+        "targetWordsCount": len([w for w in labels if w != "none"]),
+        "excludedNorthernGlossesConfigured": excluded_northern,
+        "excludedNorthernGlossesFound": [],
+        "vsl400ZipClipsStreamed": 0,
+    }
+
     if args.vsl_v2_dir and Path(args.vsl_v2_dir).exists():
         for signer_id, wid, vpath, rel_id, split_hint in collect_vsl_v2_jobs(
-            Path(args.vsl_v2_dir), label_to_idx=label_to_idx, oov_none_limit=args.vsl2_oov_none
+            Path(args.vsl_v2_dir),
+            label_to_idx=label_to_idx,
+            oov_none_limit=args.vsl2_oov_none,
+            gloss_map=gloss_map,
+            excluded_northern=excluded_northern,
+            dialect_audit=dialect_audit,
         ):
             _enqueue_job(signer_id, wid, vpath, rel_id, split_hint)
 
-    if not jobs:
+    zip_stream_jobs: List[Tuple[Path, str, str, str, str, str]] = []
+    if args.vsl400_zip_dir and Path(args.vsl400_zip_dir).exists():
+        allowed_views = [v.strip() for v in args.vsl400_views.split(",") if v.strip()]
+        for zp in sorted(Path(args.vsl400_zip_dir).glob("*.zip")):
+            entries = collect_vsl400_zip_entries(
+                zp,
+                label_to_idx=label_to_idx,
+                gloss_map=gloss_map,
+                allowed_views=allowed_views,
+                max_per_word_per_view=args.vsl400_max_per_word_view,
+            )
+            for signer_id, wid, member, rel_id, split_hint in entries:
+                zip_stream_jobs.append((zp, signer_id, wid, member, rel_id, split_hint))
+
+    if not jobs and not zip_stream_jobs:
         raise SystemExit(f"Khong tim thay video hop le trong raw='{args.raw_dir}' hoac vsl_v2='{args.vsl_v2_dir}'")
 
     features_list: List[np.ndarray] = []
@@ -366,6 +514,51 @@ def main() -> None:
             brightness_list.append(mean_luma)
             blur_list.append(mean_blur)
             durations_list.append(dur_sec)
+
+        if zip_stream_jobs:
+            with tempfile.TemporaryDirectory(prefix="vsl400_stream_") as tmp_dir:
+                tmp_root = Path(tmp_dir)
+                by_zip: Dict[Path, List[Tuple[str, str, str, str, str]]] = {}
+                for zp, signer_id, wid, member, rel_id, split_hint in zip_stream_jobs:
+                    by_zip.setdefault(zp, []).append((signer_id, wid, member, rel_id, split_hint))
+
+                for zp, entries in by_zip.items():
+                    with zipfile.ZipFile(zp, "r") as zf:
+                        for signer_id, wid, member, rel_id, split_hint in tqdm(
+                            entries, desc=f"Streaming {zp.name}"
+                        ):
+                            tmp_vid = tmp_root / Path(member).name
+                            try:
+                                raw_bytes = zf.read(member)
+                                digest = hashlib.sha256(raw_bytes).hexdigest()
+                                if digest in seen_hashes:
+                                    duplicates.append({"duplicate": rel_id, "original": seen_hashes[digest]})
+                                    continue
+                                seen_hashes[digest] = rel_id
+                                tmp_vid.write_bytes(raw_bytes)
+                                seq, h_rate, p_rate, mean_luma, mean_blur, dur_sec = _extract_single_video(
+                                    tmp_vid, pose_lm, hand_lm, tracker_cfg
+                                )
+                            finally:
+                                if tmp_vid.exists():
+                                    tmp_vid.unlink(missing_ok=True)
+
+                            valid_hands = int(np.sum((seq[:, 258] > 0.5) | (seq[:, 259] > 0.5)))
+                            has_pose = int(np.sum(seq[:, 260] > 0.5))
+                            if has_pose < 8 or dur_sec < 0.35 or (wid != "none" and valid_hands < min_valid_hand_frames):
+                                skipped.append({"clipId": rel_id, "pose_steps": has_pose, "hand_steps": valid_hands})
+                                continue
+                            features_list.append(seq)
+                            y_list.append(label_to_idx[wid])
+                            signers_list.append(signer_id)
+                            clip_ids_list.append(rel_id)
+                            split_hints_list.append(split_hint)
+                            hand_rates.append(h_rate)
+                            pose_rates.append(p_rate)
+                            brightness_list.append(mean_luma)
+                            blur_list.append(mean_blur)
+                            durations_list.append(dur_sec)
+                            dialect_audit["vsl400ZipClipsStreamed"] += 1
 
     out_path = Path(args.out_npz)
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -422,6 +615,12 @@ def main() -> None:
     }
     out_path.with_suffix(".manifest.json").write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    dialect_audit["perWordKeptCounts"] = per_word_counts
+    dialect_audit["duplicatesRemoved"] = len(duplicates)
+    dialect_audit["keptSamples"] = int(len(X))
+    out_path.with_name("dialect_audit.json").write_text(
+        json.dumps(dialect_audit, ensure_ascii=False, indent=2), encoding="utf-8"
     )
     print(
         f"Saved {X.shape} to {out_path} | Signers={manifest['uniqueSigners']} | "

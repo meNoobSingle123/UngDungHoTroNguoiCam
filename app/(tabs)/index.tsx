@@ -183,7 +183,7 @@ export default function CommunicateTab(): React.ReactElement {
                   { backgroundColor: highContrast ? theme.colors.bg : '#FEF3C7' },
                 ]}
               >
-                <Ionicons name="chatbubble-ellipses-outline" size={20} color={theme.colors.warning} />
+                <Ionicons name="mic" size={22} color={theme.colors.warning} />
               </View>
               <AppText variant="subhead" weight="600" style={styles.centerText}>
                 {VI_STRINGS.communicate.actions.otherSpeaks}
@@ -231,7 +231,7 @@ const styles = StyleSheet.create({
   scrollContent: {
     paddingHorizontal: 16,
     paddingTop: 6,
-    paddingBottom: 96,
+    paddingBottom: 124,
     gap: 10,
   },
   sectionWrapper: {

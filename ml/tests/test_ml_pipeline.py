@@ -892,6 +892,130 @@ class MlPipelineTests(unittest.TestCase):
         self.assertEqual(float(np.sum(aug_2h[:, 258])), 30.0)
         self.assertEqual(float(np.sum(aug_2h[:, 259])), 30.0)
 
+    def test_south55_config_dialect_filter_vsl400_zip_stream_and_constrained_model_ranking(self) -> None:
+        import zipfile
+
+        cfg55 = json.loads((REPO_ROOT / "ml/config/vsl_south_55.json").read_text(encoding="utf-8"))
+        cfg20 = json.loads((REPO_ROOT / "ml/config/vsl_hcm_v1.json").read_text(encoding="utf-8"))
+
+        # 1. Exact 55 Southern words + none = 56, preserving first 21 indices verbatim
+        self.assertEqual(cfg55["dialect"], "SOUTH_VSL")
+        self.assertEqual(len(cfg55["labels"]), 56)
+        self.assertEqual(cfg55["labels"][:21], cfg20["labels"])
+        self.assertEqual(len(set(cfg55["labels"])), 56)
+        self.assertEqual(len(cfg55["glossMap"]), 55)
+        self.assertIn("Giúp", cfg55["excludedNorthernGlosses"])
+        self.assertNotIn("Giúp", cfg55["glossMap"])
+
+        # 2. Dialect filter excludes Northern `Giúp` and maps new Southern words cleanly
+        spec_ext = importlib.util.spec_from_file_location("extract_south55", REPO_ROOT / "ml/scripts/02_extract_videos.py")
+        assert spec_ext and spec_ext.loader
+        ext_mod = importlib.util.module_from_spec(spec_ext)
+        spec_ext.loader.exec_module(ext_mod)
+
+        label_to_idx = {w: i for i, w in enumerate(cfg55["labels"])}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "frame_splited"
+            for split, gloss, fname in [
+                ("train", "Đồng ý", "001.mp4"),
+                ("train", "Trường học", "002.mp4"),
+                ("train", "Giúp", "003.mp4"),
+                ("train", "Máy giặt", "004.mp4"),
+                ("test", "Đồng ý", "005.mp4"),
+            ]:
+                p = root / split / gloss / fname
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_bytes(b"fake-video-bytes")
+
+            audit: dict = {}
+            jobs = ext_mod.collect_vsl_v2_jobs(
+                root,
+                label_to_idx=label_to_idx,
+                oov_none_limit=10,
+                gloss_map=cfg55["glossMap"],
+                excluded_northern=cfg55["excludedNorthernGlosses"],
+                dialect_audit=audit,
+            )
+            wids = [j[1] for j in jobs]
+            self.assertIn("dong_y", wids)
+            self.assertIn("truong_hoc", wids)
+            self.assertIn("none", wids)
+            self.assertEqual(audit["excludedNorthernGlossesFound"], ["Giúp"])
+            self.assertFalse(any("Giúp" in j[3] for j in jobs))
+
+            # 3. Streaming VSL400 Drive Part_1.zip selects ONLY matching Southern target words
+            zip_path = Path(tmp) / "Part_1.zip"
+            with zipfile.ZipFile(zip_path, "w") as zf:
+                zf.writestr(
+                    "left_view.json",
+                    json.dumps(
+                        [
+                            {"video": "00010.mp4", "gloss": "Đồng ý", "signer_id": "S01"},
+                            {"video": "00011.mp4", "gloss": "Giúp", "signer_id": "S01"},
+                        ]
+                    ),
+                )
+                zf.writestr("left_view/00010.mp4", b"left-clip")
+                zf.writestr("left_view/00011.mp4", b"north-clip")
+            streamed = ext_mod.collect_vsl400_zip_entries(
+                zip_path,
+                label_to_idx=label_to_idx,
+                gloss_map=cfg55["glossMap"],
+                allowed_views=("left_view", "right_view"),
+            )
+            self.assertEqual(len(streamed), 1)
+            self.assertEqual(streamed[0][1], "dong_y")
+            self.assertEqual(streamed[0][4], "vsl2_train")
+
+        # 4. Constrained model ranking: model failing hard latency or false-alarm gate MUST lose to passing model
+        spec_tr = importlib.util.spec_from_file_location("train_south55", REPO_ROOT / "ml/scripts/03_train_and_eval.py")
+        assert spec_tr and spec_tr.loader
+        tr_mod = importlib.util.module_from_spec(spec_tr)
+        spec_tr.loader.exec_module(tr_mod)
+
+        fast_clean = {
+            "backbone": "conformer",
+            "testAcc": 0.935,
+            "testMacroF1": 0.938,
+            "worstWordAcc": 0.88,
+            "stressTestAcc": 0.90,
+            "tfliteKB": 2300.0,
+            "latencyMs": {"p50Ms": 0.72, "p95Ms": 1.15},
+            "operatingPoint": {
+                "acceptedWordPrecision": 0.985,
+                "wordAcceptRate": 0.95,
+                "noneFalsePositiveRate": 0.05,
+                "expectedCalibrationError": 0.032,
+            },
+        }
+        slow_noisy = {
+            "backbone": "heavy_slow",
+            "testAcc": 0.945,
+            "testMacroF1": 0.945,
+            "worstWordAcc": 0.90,
+            "stressTestAcc": 0.91,
+            "tfliteKB": 2400.0,
+            "latencyMs": {"p50Ms": 6.5, "p95Ms": 19.2},
+            "operatingPoint": {
+                "acceptedWordPrecision": 0.98,
+                "wordAcceptRate": 0.96,
+                "noneFalsePositiveRate": 0.16,
+                "expectedCalibrationError": 0.04,
+            },
+        }
+        for item in (fast_clean, slow_noisy):
+            item["constraints"] = tr_mod.evaluate_model_constraints(item, cfg55["deploymentGates"])
+            item["scoreBreakdown"] = tr_mod.compute_multifactor_score(item, cfg55["deploymentGates"])
+            item["compositeScore"] = item["scoreBreakdown"]["totalScore"]
+
+        self.assertTrue(fast_clean["constraints"]["allPassed"])
+        self.assertFalse(slow_noisy["constraints"]["allPassed"])
+        self.assertIn("latencyP95", slow_noisy["constraints"]["failedGates"])
+        self.assertIn("noneFalsePositive", slow_noisy["constraints"]["failedGates"])
+
+        ranked = tr_mod.rank_model_candidates([slow_noisy, fast_clean])
+        self.assertEqual(ranked[0]["backbone"], "conformer")
+
 
 if __name__ == "__main__":
     unittest.main()

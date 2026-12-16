@@ -9,6 +9,8 @@ export interface WordLockConfig {
   margin: number;
   minHoldMs: number;
   cooldownMs: number;
+  /** Class labels aligned with model output logits: ["none", ...wordIds]. Defaults to core 21 labels. */
+  labels?: readonly string[];
   enabledWords?: readonly WordId[];
   /** Minimum non-none probability to consider a user attempt active before emitting unclear. */
   unclearAttemptMinProb?: number;
@@ -63,8 +65,9 @@ export function softmax(logits: readonly number[]): number[] {
  * - Emits `unclear` when an active gesture attempt fails confidence checks over minHoldMs
  */
 export class WordLockDecoder {
-  private readonly config: Required<Omit<WordLockConfig, 'enabledWords'>>;
-  private readonly enabledSet: Set<WordId>;
+  private readonly config: Required<Omit<WordLockConfig, 'enabledWords' | 'labels'>>;
+  private readonly labels: readonly string[];
+  private readonly enabledSet: Set<string>;
 
   private holdWord: WordId | null = null;
   private holdStartMs = 0;
@@ -87,7 +90,8 @@ export class WordLockDecoder {
         config.unclearAttemptMinProb ?? DEFAULT_WORD_LOCK_CONFIG.unclearAttemptMinProb!,
       holdGraceMs: config.holdGraceMs ?? DEFAULT_WORD_LOCK_CONFIG.holdGraceMs!,
     };
-    this.enabledSet = new Set<WordId>(config.enabledWords ?? WORD_IDS);
+    this.labels = config.labels && config.labels.length >= 2 ? [...config.labels] : ['none', ...WORD_IDS];
+    this.enabledSet = new Set<string>(config.enabledWords ?? this.labels.slice(1));
   }
 
   public hasActiveHold(): boolean {
@@ -119,12 +123,12 @@ export class WordLockDecoder {
   }
 
   /**
-   * Process probabilities aligned with labels.json: ["none", ...WORD_IDS] (length 21).
+   * Process probabilities aligned with labels.json: ["none", ...wordIds].
    */
   public stepProbabilities(probs: readonly number[], tMs: number): RecognizerEvent[] {
-    if (probs.length !== WORD_IDS.length + 1) {
+    if (probs.length !== this.labels.length) {
       throw new Error(
-        `Expected ${WORD_IDS.length + 1} probabilities (["none", ...WORD_IDS]), got ${probs.length}.`
+        `Expected ${this.labels.length} probabilities (aligned with labels.json), got ${probs.length}.`
       );
     }
 
@@ -161,7 +165,7 @@ export class WordLockDecoder {
       }
     }
 
-    const bestWord = WORD_IDS[bestWordIdx - 1];
+    const bestWord = this.labels[bestWordIdx] as WordId;
     if (bestWord === this.lastLockedWord) {
       if (this.isHoldInGrace(tMs)) {
         return [{ type: 'candidate', word: this.holdWord!, p: this.holdLastP, p2: this.holdLastP2 }];

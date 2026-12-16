@@ -53,3 +53,9 @@
 -keep class androidx.camera.** { *; }
 -keep class androidx.camera.camera2.** { *; }
 -keepclassmembers class * implements androidx.camera.core.CameraXConfig$Provider { *; }
+
+# Android Credential Manager & Google Identity OAuth
+-keep class androidx.credentials.** { *; }
+-keep class com.google.android.libraries.identity.googleid.** { *; }
+-dontwarn androidx.credentials.**
+-dontwarn com.google.android.libraries.identity.googleid.**

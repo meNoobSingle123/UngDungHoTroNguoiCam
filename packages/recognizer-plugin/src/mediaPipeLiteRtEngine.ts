@@ -55,6 +55,7 @@ export class MediaPipeLiteRtEngine implements RecognizerEngine {
       margin: config.meta.margin,
       minHoldMs: config.meta.minHoldMs,
       cooldownMs: config.meta.cooldownMs,
+      labels: config.labels,
       enabledWords: this.enabledWords,
     });
   }

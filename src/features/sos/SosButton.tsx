@@ -5,7 +5,12 @@ import { VI_STRINGS } from '../../core/i18n/vi.ts';
 import { AppText, useAppTheme } from '../../core/theme/ThemeProvider.tsx';
 import { useSosStore } from './useSosStore.ts';
 
-export function SosButton(): React.ReactElement {
+export interface SosButtonProps {
+  /** Compact 48dp variant for TopBar quick emergency access across tabs. */
+  compact?: boolean;
+}
+
+export function SosButton({ compact = false }: SosButtonProps = {}): React.ReactElement {
   const theme = useAppTheme();
   const state = useSosStore((s) => s.state);
   const progress = useSosStore((s) => s.progress);
@@ -29,32 +34,33 @@ export function SosButton(): React.ReactElement {
   }, [state]);
 
   const pct = Math.round(progress * 100);
+  const btnSize = compact ? Math.max(48, theme.dimensions.minTouchTarget) : theme.dimensions.sosButtonSize;
 
   return (
-    <View style={styles.wrapper}>
+    <View style={[styles.wrapper, compact && styles.compactWrapper]}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={VI_STRINGS.sos.buttonA11y}
         accessibilityHint={hint ?? VI_STRINGS.sos.holdHint}
-        testID="sos-button"
+        testID={compact ? 'topbar-sos-button' : 'sos-button'}
         onPressIn={() => pressIn(Date.now())}
         onPressOut={() => pressOut()}
         style={({ pressed }) => [
           styles.button,
           {
-            width: theme.dimensions.sosButtonSize,
-            height: theme.dimensions.sosButtonSize,
-            borderRadius: theme.dimensions.sosButtonSize / 2,
+            width: btnSize,
+            height: btnSize,
+            borderRadius: btnSize / 2,
             backgroundColor: theme.sosColors.bg,
-            transform: [{ scale: pressed ? 0.95 : 1 }],
+            transform: [{ scale: pressed ? 0.94 : 1 }],
           },
         ]}
       >
-        <AppText variant="label" weight="700" color={theme.sosColors.text}>
+        <AppText variant={compact ? 'caption' : 'label'} weight="700" color={theme.sosColors.text}>
           {state === 'arming' ? `${pct}%` : VI_STRINGS.sos.buttonLabel}
         </AppText>
       </Pressable>
-      {hint ? (
+      {hint && !compact ? (
         <AppText
           variant="caption"
           weight="600"
@@ -79,6 +85,11 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.3,
     shadowRadius: 8,
     elevation: 4,
+  },
+  compactWrapper: {
+    shadowOpacity: 0.18,
+    shadowRadius: 4,
+    elevation: 2,
   },
   button: {
     alignItems: 'center',

@@ -31,12 +31,6 @@ const FONT_LEVEL_OPTIONS: Array<{ level: FontScaleLevel; shortLabel: string }> =
   { level: 'max', shortLabel: 'Cực đại' },
 ];
 
-const STEP1_ICONS: Array<React.ComponentProps<typeof Ionicons>['name']> = [
-  'hand-left-outline',
-  'albums-outline',
-  'shield-checkmark-outline',
-];
-
 export function OnboardingModal({
   visible,
   onClose,
@@ -124,42 +118,45 @@ export function OnboardingModal({
     <Modal visible={visible} animationType="slide" onRequestClose={handleSkip}>
       <SafeAreaView
         testID="onboarding-modal"
+        edges={['top', 'bottom']}
         style={[
           styles.root,
-          {
-            backgroundColor: theme.colors.bg,
-          },
+          { backgroundColor: highContrast ? theme.colors.bg : '#FFFFFF' },
         ]}
       >
-        {/* Thanh tiến trình gọn 3 bước & nút Bỏ qua */}
-        <View style={[styles.topRow, { paddingHorizontal: theme.spacing.lg, paddingTop: theme.spacing.sm }]}>
-          <View style={styles.progressCol}>
-            <View style={styles.progressBarsRow} accessibilityLabel={`${VI_STRINGS.onboarding.stepLabel} ${step}/3`}>
-              {([1, 2, 3] as const).map((idx) => {
-                const filled = idx <= step;
-                return (
-                  <View
-                    key={idx}
-                    testID={`onboarding-progress-${idx}`}
-                    style={[
-                      styles.progressSegment,
-                      {
-                        backgroundColor: filled
-                          ? theme.colors.primary
+        {/* Top bar: minimal pill dots + subtle skip */}
+        <View style={styles.topRow}>
+          <View
+            style={styles.dotsRow}
+            accessibilityLabel={`${VI_STRINGS.onboarding.stepLabel} ${step}/3`}
+          >
+            {([1, 2, 3] as const).map((idx) => {
+              const isCurrent = idx === step;
+              const isPassed = idx < step;
+              return (
+                <View
+                  key={idx}
+                  testID={`onboarding-progress-${idx}`}
+                  style={[
+                    styles.dot,
+                    isCurrent && styles.dotActive,
+                    {
+                      backgroundColor: isCurrent
+                        ? theme.colors.primary
+                        : isPassed
+                          ? highContrast
+                            ? theme.colors.primary
+                            : '#93C5FD'
                           : highContrast
                             ? theme.colors.surface
-                            : theme.colors.border,
-                        borderColor: highContrast ? theme.colors.border : 'transparent',
-                        borderWidth: highContrast ? 1 : 0,
-                      },
-                    ]}
-                  />
-                );
-              })}
-            </View>
-            <AppText variant="caption" weight="600" color={theme.colors.textMuted}>
-              {VI_STRINGS.onboarding.stepLabel} {step} / 3
-            </AppText>
+                            : '#E2E8F0',
+                      borderColor: highContrast ? theme.colors.border : 'transparent',
+                      borderWidth: highContrast ? 1 : 0,
+                    },
+                  ]}
+                />
+              );
+            })}
           </View>
 
           <Pressable
@@ -171,10 +168,7 @@ export function OnboardingModal({
               styles.skipBtn,
               {
                 minHeight: theme.dimensions.minTouchTarget,
-                borderRadius: theme.radii.button,
-                borderColor: highContrast ? theme.colors.border : 'transparent',
-                borderWidth: highContrast ? 1 : 0,
-                backgroundColor: pressed ? theme.colors.surface : 'transparent',
+                opacity: pressed ? 0.65 : 1,
               },
             ]}
           >
@@ -184,74 +178,112 @@ export function OnboardingModal({
           </Pressable>
         </View>
 
-        {/* Nội dung có cuộn để chữ To / Cực đại không bao giờ bị cắt */}
         <ScrollView
-          contentContainerStyle={[
-            styles.scrollBody,
-            {
-              paddingHorizontal: theme.spacing.lg,
-              paddingVertical: theme.spacing.md,
-              gap: theme.spacing.lg,
-            },
-          ]}
+          contentContainerStyle={styles.scrollBody}
           showsVerticalScrollIndicator={false}
         >
+          {/* ─── BƯỚC 1: Minh họa hội thoại 2 chiều sống động ─── */}
           {step === 1 ? (
-            <View style={{ gap: theme.spacing.lg }}>
-              <View style={styles.heroHeader}>
-                <View
-                  style={[
-                    styles.emblemBox,
-                    {
-                      backgroundColor: highContrast ? theme.colors.surface : '#EFF6FF',
-                      borderColor: highContrast ? theme.colors.primary : '#DBEAFE',
-                    },
-                  ]}
-                >
-                  <Ionicons name="hand-left" size={32} color={theme.colors.primary} />
+            <View style={styles.stepContent}>
+              <View
+                style={[
+                  styles.visualStage,
+                  {
+                    backgroundColor: highContrast ? theme.colors.surface : '#EFF6FF',
+                    borderColor: highContrast ? theme.colors.border : '#DBEAFE',
+                  },
+                ]}
+              >
+                <View style={styles.stageTopPills}>
+                  <View
+                    style={[
+                      styles.miniBadge,
+                      {
+                        backgroundColor: highContrast ? theme.colors.bg : '#FFFFFF',
+                        borderColor: highContrast ? theme.colors.primary : '#BFDBFE',
+                      },
+                    ]}
+                  >
+                    <Ionicons name="cloud-offline-outline" size={13} color={theme.colors.primary} />
+                    <AppText variant="caption" weight="700" color={theme.colors.primary}>
+                      Không cần mạng
+                    </AppText>
+                  </View>
+                  <View
+                    style={[
+                      styles.miniBadge,
+                      {
+                        backgroundColor: highContrast ? theme.colors.bg : '#FEF2F2',
+                        borderColor: highContrast ? theme.colors.danger : '#FECACA',
+                      },
+                    ]}
+                  >
+                    <AppText variant="caption" weight="700" color={theme.colors.danger}>
+                      SOS 1,5s
+                    </AppText>
+                  </View>
                 </View>
-                <AppText variant="display" weight="700" color={theme.colors.text}>
+
+                <View style={styles.mockChatWrap}>
+                  <View
+                    style={[
+                      styles.mockBubbleMe,
+                      { backgroundColor: theme.colors.primary },
+                    ]}
+                  >
+                    <AppText variant="label" weight="700" color={theme.colors.onPrimary}>
+                      Tôi muốn uống nước.
+                    </AppText>
+                    <View style={styles.mockBubbleMeta}>
+                      <Ionicons name="volume-high" size={12} color={theme.colors.onPrimary} />
+                      <AppText variant="caption" color={theme.colors.onPrimary}>
+                        Đọc to · Chữ lớn 180°
+                      </AppText>
+                    </View>
+                  </View>
+
+                  <View
+                    style={[
+                      styles.mockBubbleOther,
+                      {
+                        backgroundColor: highContrast ? theme.colors.bg : '#FFFFFF',
+                        borderColor: highContrast ? theme.colors.border : '#E2E8F0',
+                      },
+                    ]}
+                  >
+                    <AppText variant="label" weight="600" color={theme.colors.text}>
+                      Đợi mình một chút nhé!
+                    </AppText>
+                    <AppText variant="caption" color={theme.colors.textMuted}>
+                      Người đối diện chọn 1 chạm
+                    </AppText>
+                  </View>
+                </View>
+              </View>
+
+              <View style={styles.copyBlock}>
+                <AppText variant="title" weight="700" color={theme.colors.text} style={styles.heroTitle}>
                   {VI_STRINGS.onboarding.step1Title}
                 </AppText>
-                <AppText variant="body" color={theme.colors.textMuted}>
+                <AppText variant="body" color={theme.colors.textMuted} style={styles.heroSubtitle}>
                   {VI_STRINGS.onboarding.step1Body}
                 </AppText>
               </View>
 
-              <View style={{ gap: theme.spacing.md }}>
-                {VI_STRINGS.onboarding.step1Points.map((pt, idx) => (
-                  <View
-                    key={pt.title}
-                    style={[
-                      styles.featureRow,
-                      {
-                        backgroundColor: theme.colors.surface,
-                        borderColor: theme.colors.border,
-                        borderRadius: theme.radii.subCard,
-                        padding: theme.spacing.md,
-                      },
-                    ]}
-                  >
-                    <View
-                      style={[
-                        styles.featureIconCircle,
-                        {
-                          backgroundColor: theme.colors.bg,
-                          borderColor: theme.colors.border,
-                        },
-                      ]}
-                    >
-                      <Ionicons
-                        name={STEP1_ICONS[idx] ?? 'checkmark-outline'}
-                        size={20}
-                        color={theme.colors.primary}
-                      />
-                    </View>
+              <View style={styles.cleanList}>
+                {VI_STRINGS.onboarding.step1Points.map((pt) => (
+                  <View key={pt.title} style={styles.cleanListRow}>
+                    <Ionicons
+                      name="checkmark-circle"
+                      size={20}
+                      color={theme.colors.primary}
+                      style={{ marginTop: 2 }}
+                    />
                     <View style={{ flex: 1, gap: 2 }}>
                       <AppText variant="subhead" weight="700" color={theme.colors.text}>
                         {pt.title}
                       </AppText>
-                      <AppText variant="label" color={theme.colors.textMuted}>
+                      <AppText variant="caption" color={theme.colors.textMuted}>
                         {pt.desc}
                       </AppText>
                     </View>
@@ -261,90 +293,62 @@ export function OnboardingModal({
             </View>
           ) : null}
 
+          {/* ─── BƯỚC 2: Minh họa khung ngắm Camera & quyền riêng tư ─── */}
           {step === 2 ? (
-            <View style={{ gap: theme.spacing.lg }}>
-              <View style={styles.heroHeader}>
+            <View style={styles.stepContent}>
+              <View
+                style={[
+                  styles.cameraPreviewStage,
+                  {
+                    backgroundColor: highContrast ? '#000000' : '#0F172A',
+                    borderColor: isCamGranted
+                      ? theme.colors.success
+                      : highContrast
+                        ? theme.colors.primary
+                        : '#1E293B',
+                  },
+                ]}
+              >
+                <View style={[styles.bracket, styles.bTL, { borderColor: isCamGranted ? '#4ADE80' : '#60A5FA' }]} />
+                <View style={[styles.bracket, styles.bTR, { borderColor: isCamGranted ? '#4ADE80' : '#60A5FA' }]} />
+                <View style={[styles.bracket, styles.bBL, { borderColor: isCamGranted ? '#4ADE80' : '#60A5FA' }]} />
+                <View style={[styles.bracket, styles.bBR, { borderColor: isCamGranted ? '#4ADE80' : '#60A5FA' }]} />
+
                 <View
                   style={[
-                    styles.emblemBox,
+                    styles.cameraCenterCircle,
                     {
-                      backgroundColor: highContrast ? theme.colors.surface : '#EFF6FF',
-                      borderColor: highContrast ? theme.colors.primary : '#DBEAFE',
+                      backgroundColor: isCamGranted
+                        ? 'rgba(34, 197, 94, 0.18)'
+                        : 'rgba(96, 165, 250, 0.18)',
                     },
                   ]}
                 >
                   <Ionicons
-                    name={isCamGranted ? 'checkmark-circle' : 'videocam-outline'}
-                    size={32}
-                    color={isCamGranted ? theme.colors.success : theme.colors.primary}
+                    name={isCamGranted ? 'checkmark-circle' : 'hand-left'}
+                    size={42}
+                    color={isCamGranted ? '#4ADE80' : '#60A5FA'}
                   />
                 </View>
-                <AppText variant="display" weight="700" color={theme.colors.text}>
+
+                <View style={styles.privacyPillDark}>
+                  <Ionicons name="shield-checkmark" size={14} color="#4ADE80" />
+                  <AppText variant="caption" weight="600" color="#E2E8F0">
+                    {VI_STRINGS.onboarding.step2Privacy}
+                  </AppText>
+                </View>
+              </View>
+
+              <View style={styles.copyBlock}>
+                <AppText variant="title" weight="700" color={theme.colors.text} style={styles.heroTitle}>
                   {VI_STRINGS.onboarding.step2Title}
                 </AppText>
-                <AppText variant="body" color={theme.colors.textMuted}>
+                <AppText variant="body" color={theme.colors.textMuted} style={styles.heroSubtitle}>
                   {VI_STRINGS.onboarding.step2Body}
                 </AppText>
               </View>
 
-              <View
-                style={[
-                  styles.infoStrip,
-                  {
-                    backgroundColor: theme.colors.surface,
-                    borderColor: theme.colors.border,
-                    borderRadius: theme.radii.subCard,
-                    padding: theme.spacing.md,
-                  },
-                ]}
-              >
-                <Ionicons name="shield-checkmark-outline" size={20} color={theme.colors.success} />
-                <AppText variant="label" weight="600" color={theme.colors.text} style={{ flex: 1 }}>
-                  {VI_STRINGS.onboarding.step2Privacy}
-                </AppText>
-              </View>
-
-              <View
-                style={[
-                  styles.statusCard,
-                  {
-                    backgroundColor: theme.colors.surface,
-                    borderColor: isCamGranted ? theme.colors.success : theme.colors.border,
-                    borderRadius: theme.radii.subCard,
-                    padding: theme.spacing.md,
-                    gap: theme.spacing.md,
-                  },
-                ]}
-              >
-                <View style={styles.statusRow}>
-                  <Ionicons
-                    name={isCamGranted ? 'checkmark-circle' : 'information-circle-outline'}
-                    size={20}
-                    color={
-                      isCamGranted
-                        ? theme.colors.success
-                        : permissionState === 'unknown'
-                          ? theme.colors.textMuted
-                          : theme.colors.warning
-                    }
-                  />
-                  <AppText
-                    variant="label"
-                    weight="700"
-                    testID="onboarding-permission-status"
-                    style={{ flex: 1 }}
-                    color={
-                      isCamGranted
-                        ? theme.colors.success
-                        : permissionState === 'unknown'
-                          ? theme.colors.text
-                          : theme.colors.warning
-                    }
-                  >
-                    {VI_STRINGS.onboarding.permissionLabels[permissionState]}
-                  </AppText>
-                </View>
-
+              <View style={styles.cameraActionBlock}>
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={
@@ -356,13 +360,15 @@ export function OnboardingModal({
                   disabled={requestingCam || isCamGranted}
                   onPress={handleRequestCamera}
                   style={({ pressed }) => [
-                    styles.actionBtn,
+                    styles.inlineActionBtn,
                     {
                       minHeight: theme.dimensions.primaryActionMinHeight,
-                      borderRadius: theme.radii.button,
-                      backgroundColor: isCamGranted ? theme.colors.bg : theme.colors.primary,
+                      backgroundColor: isCamGranted
+                        ? highContrast
+                          ? theme.colors.surface
+                          : '#F0FDF4'
+                        : theme.colors.primary,
                       borderColor: isCamGranted ? theme.colors.success : theme.colors.primary,
-                      borderWidth: 1,
                       opacity: requestingCam ? 0.7 : pressed ? 0.9 : 1,
                     },
                   ]}
@@ -371,7 +377,7 @@ export function OnboardingModal({
                     <ActivityIndicator size="small" color={theme.colors.onPrimary} />
                   ) : (
                     <Ionicons
-                      name={isCamGranted ? 'checkmark-outline' : 'camera-outline'}
+                      name={isCamGranted ? 'checkmark-circle' : 'camera-outline'}
                       size={20}
                       color={isCamGranted ? theme.colors.success : theme.colors.onPrimary}
                     />
@@ -387,6 +393,22 @@ export function OnboardingModal({
                   </AppText>
                 </Pressable>
 
+                <AppText
+                  variant="caption"
+                  weight="600"
+                  testID="onboarding-permission-status"
+                  color={
+                    isCamGranted
+                      ? theme.colors.success
+                      : permissionState === 'unknown'
+                        ? theme.colors.textMuted
+                        : theme.colors.warning
+                  }
+                  style={styles.centerText}
+                >
+                  {VI_STRINGS.onboarding.permissionLabels[permissionState]}
+                </AppText>
+
                 {isCamBlocked ? (
                   <Pressable
                     accessibilityRole="button"
@@ -396,9 +418,8 @@ export function OnboardingModal({
                       styles.secondaryBtn,
                       {
                         minHeight: theme.dimensions.minTouchTarget,
-                        borderRadius: theme.radii.button,
                         borderColor: theme.colors.border,
-                        backgroundColor: theme.colors.bg,
+                        backgroundColor: theme.colors.surface,
                       },
                     ]}
                   >
@@ -411,45 +432,56 @@ export function OnboardingModal({
             </View>
           ) : null}
 
+          {/* ─── BƯỚC 3: Xem trước cỡ chữ trực tiếp & thử giọng đọc ─── */}
           {step === 3 ? (
-            <View style={{ gap: theme.spacing.lg }}>
-              <View style={styles.heroHeader}>
-                <View
-                  style={[
-                    styles.emblemBox,
-                    {
-                      backgroundColor: highContrast ? theme.colors.surface : '#EFF6FF',
-                      borderColor: highContrast ? theme.colors.primary : '#DBEAFE',
-                    },
-                  ]}
-                >
-                  <Ionicons name="volume-high-outline" size={32} color={theme.colors.primary} />
-                </View>
-                <AppText variant="display" weight="700" color={theme.colors.text}>
+            <View style={styles.stepContent}>
+              <View style={styles.copyBlock}>
+                <AppText variant="title" weight="700" color={theme.colors.text} style={styles.heroTitle}>
                   {VI_STRINGS.onboarding.step3Title}
                 </AppText>
-                <AppText variant="body" color={theme.colors.textMuted}>
+                <AppText variant="body" color={theme.colors.textMuted} style={styles.heroSubtitle}>
                   {VI_STRINGS.onboarding.step3Body}
                 </AppText>
               </View>
 
-              {/* Chọn cỡ chữ ngay trong lúc chào mừng */}
+              {/* Xem trước bong bóng tin nhắn thực tế theo cỡ chữ */}
               <View
                 style={[
-                  styles.statusCard,
+                  styles.liveBubbleStage,
                   {
-                    backgroundColor: theme.colors.surface,
+                    backgroundColor: highContrast ? theme.colors.surface : '#F8FAFC',
                     borderColor: theme.colors.border,
-                    borderRadius: theme.radii.subCard,
-                    padding: theme.spacing.md,
-                    gap: theme.spacing.md,
                   },
                 ]}
               >
-                <AppText variant="label" weight="700" color={theme.colors.textMuted}>
-                  {VI_STRINGS.settings.fontScaleTitle}
-                </AppText>
-                <View style={styles.fontRow}>
+                <View
+                  style={[
+                    styles.livePreviewBubble,
+                    {
+                      backgroundColor: highContrast ? theme.colors.bg : '#EFF6FF',
+                      borderColor: highContrast ? theme.colors.primary : '#BFDBFE',
+                    },
+                  ]}
+                >
+                  <AppText variant="caption" weight="700" color={theme.colors.primary}>
+                    Tôi
+                  </AppText>
+                  <AppText
+                    variant="body"
+                    weight="600"
+                    color={theme.colors.text}
+                    testID="onboarding-font-preview"
+                  >
+                    {VI_STRINGS.onboarding.fontPreviewSample}
+                  </AppText>
+                </View>
+
+                <View
+                  style={[
+                    styles.segmentedTrack,
+                    { backgroundColor: highContrast ? theme.colors.bg : '#E2E8F0' },
+                  ]}
+                >
                   {FONT_LEVEL_OPTIONS.map((opt) => {
                     const active = fontLevel === opt.level;
                     return (
@@ -463,20 +495,28 @@ export function OnboardingModal({
                           setFontLevel(opt.level);
                         }}
                         style={[
-                          styles.fontBtn,
-                          {
-                            minHeight: theme.dimensions.minTouchTarget,
-                            borderRadius: theme.radii.subCard,
-                            backgroundColor: active ? theme.colors.primary : theme.colors.bg,
-                            borderColor: active ? theme.colors.primary : theme.colors.border,
+                          styles.segmentItem,
+                          active && {
+                            backgroundColor: highContrast ? theme.colors.primary : '#FFFFFF',
+                            shadowColor: '#0F172A',
+                            shadowOffset: { width: 0, height: 1 },
+                            shadowOpacity: 0.08,
+                            shadowRadius: 3,
+                            elevation: 2,
                           },
                         ]}
                       >
                         <AppText
-                          variant="label"
+                          variant="caption"
                           weight="700"
                           numberOfLines={1}
-                          color={active ? theme.colors.onPrimary : theme.colors.text}
+                          color={
+                            active
+                              ? highContrast
+                                ? theme.colors.onPrimary
+                                : theme.colors.primary
+                              : theme.colors.textMuted
+                          }
                         >
                           {opt.shortLabel}
                         </AppText>
@@ -484,57 +524,10 @@ export function OnboardingModal({
                     );
                   })}
                 </View>
-
-                <View
-                  style={[
-                    styles.previewBox,
-                    {
-                      backgroundColor: theme.colors.bg,
-                      borderColor: theme.colors.border,
-                      borderRadius: theme.radii.subCard,
-                      padding: theme.spacing.md,
-                    },
-                  ]}
-                >
-                  <AppText variant="body" weight="600" color={theme.colors.text} testID="onboarding-font-preview">
-                    {VI_STRINGS.onboarding.fontPreviewSample}
-                  </AppText>
-                </View>
               </View>
 
-              {/* Kiểm tra & nghe thử giọng tiếng Việt */}
-              <View
-                style={[
-                  styles.statusCard,
-                  {
-                    backgroundColor: theme.colors.surface,
-                    borderColor: voiceReady ? theme.colors.success : theme.colors.border,
-                    borderRadius: theme.radii.subCard,
-                    padding: theme.spacing.md,
-                    gap: theme.spacing.sm,
-                  },
-                ]}
-              >
-                {voiceReady !== null ? (
-                  <View style={styles.statusRow}>
-                    <Ionicons
-                      name={voiceReady ? 'checkmark-circle' : 'alert-circle-outline'}
-                      size={20}
-                      color={voiceReady ? theme.colors.success : theme.colors.warning}
-                    />
-                    <AppText
-                      variant="label"
-                      weight="700"
-                      style={{ flex: 1 }}
-                      color={voiceReady ? theme.colors.success : theme.colors.warning}
-                    >
-                      {voiceReady
-                        ? VI_STRINGS.onboarding.voiceReady
-                        : VI_STRINGS.onboarding.voiceMissing}
-                    </AppText>
-                  </View>
-                ) : null}
-
+              {/* Nút thử giọng tiếng Việt gọn đẹp */}
+              <View style={styles.voiceCheckWrap}>
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={VI_STRINGS.onboarding.checkVoice}
@@ -545,9 +538,14 @@ export function OnboardingModal({
                     styles.secondaryBtn,
                     {
                       minHeight: theme.dimensions.primaryActionMinHeight,
-                      borderRadius: theme.radii.button,
-                      borderColor: theme.colors.primary,
-                      backgroundColor: theme.colors.bg,
+                      borderColor: voiceReady ? theme.colors.success : theme.colors.primary,
+                      backgroundColor: voiceReady
+                        ? highContrast
+                          ? theme.colors.surface
+                          : '#F0FDF4'
+                        : highContrast
+                          ? theme.colors.surface
+                          : '#FFFFFF',
                       opacity: checkingVoice ? 0.7 : pressed ? 0.88 : 1,
                     },
                   ]}
@@ -555,28 +553,43 @@ export function OnboardingModal({
                   {checkingVoice ? (
                     <ActivityIndicator size="small" color={theme.colors.primary} />
                   ) : (
-                    <Ionicons name="volume-medium-outline" size={20} color={theme.colors.primary} />
+                    <Ionicons
+                      name={voiceReady ? 'checkmark-circle' : 'volume-high-outline'}
+                      size={20}
+                      color={voiceReady ? theme.colors.success : theme.colors.primary}
+                    />
                   )}
-                  <AppText variant="body" weight="700" color={theme.colors.primary}>
+                  <AppText
+                    variant="body"
+                    weight="700"
+                    color={voiceReady ? theme.colors.success : theme.colors.primary}
+                  >
                     {checkingVoice ? 'Đang kiểm tra...' : VI_STRINGS.onboarding.checkVoice}
                   </AppText>
                 </Pressable>
+
+                {voiceReady !== null ? (
+                  <AppText
+                    variant="caption"
+                    weight="600"
+                    color={voiceReady ? theme.colors.success : theme.colors.warning}
+                    style={styles.centerText}
+                  >
+                    {voiceReady
+                      ? VI_STRINGS.onboarding.voiceReady
+                      : VI_STRINGS.onboarding.voiceMissing}
+                  </AppText>
+                ) : null}
               </View>
             </View>
           ) : null}
         </ScrollView>
 
-        {/* Thanh nút điều hướng cố định dưới đáy */}
+        {/* Footer buttons */}
         <View
           style={[
             styles.footerRow,
-            {
-              paddingHorizontal: theme.spacing.lg,
-              paddingTop: theme.spacing.sm,
-              paddingBottom: theme.spacing.lg,
-              borderTopColor: theme.colors.border,
-              backgroundColor: theme.colors.bg,
-            },
+            { backgroundColor: highContrast ? theme.colors.bg : '#FFFFFF' },
           ]}
         >
           {step > 1 ? (
@@ -588,14 +601,12 @@ export function OnboardingModal({
                 setStep((s) => (s === 3 ? 2 : 1));
               }}
               style={({ pressed }) => [
-                styles.secondaryBtn,
+                styles.backBtn,
                 {
-                  flex: 1,
                   minHeight: theme.dimensions.primaryActionMinHeight,
-                  borderRadius: theme.radii.button,
                   borderColor: theme.colors.border,
-                  backgroundColor: theme.colors.surface,
-                  opacity: pressed ? 0.88 : 1,
+                  backgroundColor: highContrast ? theme.colors.surface : '#F8FAFC',
+                  opacity: pressed ? 0.85 : 1,
                 },
               ]}
             >
@@ -620,11 +631,9 @@ export function OnboardingModal({
               }
             }}
             style={({ pressed }) => [
-              styles.actionBtn,
+              styles.nextBtn,
               {
-                flex: 1.5,
                 minHeight: theme.dimensions.primaryActionMinHeight,
-                borderRadius: theme.radii.button,
                 backgroundColor: theme.colors.primary,
                 opacity: pressed ? 0.9 : 1,
               },
@@ -633,6 +642,11 @@ export function OnboardingModal({
             <AppText variant="body" weight="700" color={theme.colors.onPrimary}>
               {step === 3 ? VI_STRINGS.onboarding.finish : VI_STRINGS.onboarding.next}
             </AppText>
+            <Ionicons
+              name={step === 3 ? 'checkmark' : 'arrow-forward'}
+              size={20}
+              color={theme.colors.onPrimary}
+            />
           </Pressable>
         </View>
       </SafeAreaView>
@@ -641,111 +655,218 @@ export function OnboardingModal({
 }
 
 const styles = StyleSheet.create({
-  root: {
-    flex: 1,
-  },
+  root: { flex: 1 },
   topRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    gap: 12,
+    paddingHorizontal: 20,
+    paddingTop: 8,
+    paddingBottom: 4,
   },
-  progressCol: {
-    flex: 1,
-    gap: 6,
-  },
-  progressBarsRow: {
+  dotsRow: {
     flexDirection: 'row',
+    alignItems: 'center',
     gap: 6,
   },
-  progressSegment: {
-    flex: 1,
-    height: 6,
-    borderRadius: 999,
+  dot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
+  dotActive: {
+    width: 28,
   },
   skipBtn: {
-    paddingHorizontal: 12,
+    paddingHorizontal: 10,
     justifyContent: 'center',
     alignItems: 'center',
   },
   scrollBody: {
     flexGrow: 1,
     justifyContent: 'center',
+    paddingHorizontal: 22,
+    paddingVertical: 14,
   },
-  heroHeader: {
+  stepContent: {
+    gap: 22,
+  },
+  visualStage: {
+    borderRadius: 24,
+    borderWidth: 1,
+    padding: 18,
+    gap: 14,
+  },
+  stageTopPills: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 8,
+  },
+  miniBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  mockChatWrap: {
     gap: 10,
   },
-  emblemBox: {
-    width: 64,
-    height: 64,
-    borderRadius: 20,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 4,
+  mockBubbleMe: {
+    alignSelf: 'flex-end',
+    maxWidth: '86%',
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 18,
+    borderBottomRightRadius: 4,
+    gap: 4,
   },
-  featureRow: {
+  mockBubbleMeta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    opacity: 0.9,
+  },
+  mockBubbleOther: {
+    alignSelf: 'flex-start',
+    maxWidth: '86%',
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 18,
+    borderBottomLeftRadius: 4,
+    borderWidth: 1,
+    gap: 2,
+  },
+  copyBlock: {
+    gap: 6,
+  },
+  heroTitle: {
+    letterSpacing: -0.4,
+  },
+  heroSubtitle: {
+    lineHeight: 24,
+  },
+  cleanList: {
+    gap: 14,
+  },
+  cleanListRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: 12,
-    borderWidth: 1,
   },
-  featureIconCircle: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
-    borderWidth: 1,
+  cameraPreviewStage: {
+    height: 196,
+    borderRadius: 24,
+    borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 18,
+    gap: 14,
+  },
+  bracket: {
+    position: 'absolute',
+    width: 24,
+    height: 24,
+  },
+  bTL: { top: 16, left: 16, borderTopWidth: 3, borderLeftWidth: 3, borderTopLeftRadius: 8 },
+  bTR: { top: 16, right: 16, borderTopWidth: 3, borderRightWidth: 3, borderTopRightRadius: 8 },
+  bBL: { bottom: 16, left: 16, borderBottomWidth: 3, borderLeftWidth: 3, borderBottomLeftRadius: 8 },
+  bBR: { bottom: 16, right: 16, borderBottomWidth: 3, borderRightWidth: 3, borderBottomRightRadius: 8 },
+  cameraCenterCircle: {
+    width: 82,
+    height: 82,
+    borderRadius: 41,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  infoStrip: {
+  privacyPillDark: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(15, 23, 42, 0.72)',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 999,
+  },
+  cameraActionBlock: {
     gap: 10,
-    borderWidth: 1,
   },
-  statusCard: {
+  inlineActionBtn: {
+    borderRadius: 18,
     borderWidth: 1,
-  },
-  statusRow: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  fontRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-  fontBtn: {
-    flexGrow: 1,
-    flexBasis: '22%',
-    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 8,
-  },
-  previewBox: {
-    borderWidth: 1,
-  },
-  actionBtn: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
     gap: 8,
-    paddingHorizontal: 16,
+    paddingHorizontal: 18,
+  },
+  liveBubbleStage: {
+    borderRadius: 22,
+    borderWidth: 1,
+    padding: 16,
+    gap: 14,
+  },
+  livePreviewBubble: {
+    borderRadius: 16,
+    borderBottomRightRadius: 4,
+    borderWidth: 1,
+    padding: 14,
+    gap: 4,
+  },
+  segmentedTrack: {
+    flexDirection: 'row',
+    borderRadius: 14,
+    padding: 4,
+    gap: 4,
+  },
+  segmentItem: {
+    flex: 1,
+    minHeight: 44,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 4,
+  },
+  voiceCheckWrap: {
+    gap: 8,
   },
   secondaryBtn: {
+    borderRadius: 18,
+    borderWidth: 1.5,
     flexDirection: 'row',
-    borderWidth: 1,
-    justifyContent: 'center',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: 8,
     paddingHorizontal: 16,
+  },
+  centerText: {
+    textAlign: 'center',
   },
   footerRow: {
     flexDirection: 'row',
     gap: 10,
-    borderTopWidth: 1,
+    paddingHorizontal: 22,
+    paddingTop: 10,
+    paddingBottom: 16,
+  },
+  backBtn: {
+    flex: 1,
+    borderRadius: 18,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 14,
+  },
+  nextBtn: {
+    flex: 1.7,
+    borderRadius: 18,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingHorizontal: 18,
   },
 });
