@@ -109,6 +109,7 @@ def main() -> None:
         margin=float(dec["margin"]),
         min_hold_ms=int(dec["minHoldMs"]),
         cooldown_ms=int(dec["cooldownMs"]),
+        features=int(cfg["features"]),
     )
 
     out_bundle = export_recognizer_bundle(
@@ -120,6 +121,17 @@ def main() -> None:
         golden_logits=gold_logits,
         min_golden_samples=int(crit["minGoldenSamples"]),
     )
+    # Preserve optional display_labels.json (word_id -> Vietnamese gloss) for dynamic 200+ word bundles
+    for candidate_dl in (
+        Path(args.config).with_name("display_labels.json"),
+        art_dir / "display_labels.json",
+    ):
+        if candidate_dl.is_file():
+            (out_bundle / "display_labels.json").write_text(
+                candidate_dl.read_text(encoding="utf-8"),
+                encoding="utf-8",
+            )
+            break
     enabled = [w["id"] for w in meta["words"] if w["enabled"]]
     print(f"Exported recognizer-bundle to: {out_bundle}")
     print(f"Test accuracy (unseen signers): {report['testAccuracy']:.2%}")

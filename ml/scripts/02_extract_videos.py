@@ -6,6 +6,7 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+import re
 import sys
 import tempfile
 from typing import Any, Dict, List, Sequence, Tuple
@@ -18,7 +19,13 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from ml.src.features import FEATURE_DIM, WINDOW_STEPS, build_sequence_30x262
+from ml.src.features import (
+    FEATURE_DIM,
+    FEATURE_DIM_310,
+    WINDOW_STEPS,
+    build_sequence_30x262,
+    expand_sequence_262_to_310,
+)
 from ml.src.primary_signer import DetectedHand, PrimarySignerConfig, PrimarySignerTracker
 
 
@@ -77,6 +84,107 @@ def is_solid_flash_frame(bgr: np.ndarray, min_std: float = 4.0) -> bool:
     return float(np.std(bgr)) < min_std
 
 
+def slugify_vietnamese_word_id(gloss: str) -> str:
+    """Convert Vietnamese gloss (e.g. 'Bệnh viện', 'Đau đầu') into stable ASCII snake_case word_id."""
+    text = unicodedata.normalize("NFC", str(gloss)).strip().lower()
+    text = text.replace("đ", "d")
+    decomposed = unicodedata.normalize("NFD", text)
+    ascii_only = "".join(ch for ch in decomposed if unicodedata.category(ch) != "Mn")
+    slug = re.sub(r"[^a-z0-9]+", "_", ascii_only).strip("_")
+    return slug or "tu_ky_hieu"
+
+
+def build_auto_south_config(
+    base_cfg: Dict[str, Any],
+    vsl_v2_dir: Path,
+    target_words: int = 210,
+    feature_dim: int = FEATURE_DIM_310,
+) -> Tuple[Dict[str, Any], Dict[str, str]]:
+    """Auto-expand a Southern VSL config to `target_words` highest-coverage pure-Southern glosses.
+
+    Preserves all base labels in exact order (keeping core 20 contract words at 1..20 and 45 core
+    Southern words at 1..45), strictly excludes Northern glosses (e.g. 'Giúp'), and leaves remaining
+    VSL400 glosses as a rich OOV `none` negative pool.
+    """
+    labels: List[str] = list(base_cfg["labels"])
+    gloss_map: Dict[str, str] = dict(base_cfg.get("glossMap", VSL_V2_GLOSS_TO_WORD))
+    excluded_northern: List[str] = list(base_cfg.get("excludedNorthernGlosses", ["Giúp"]))
+    excluded_norm = {unicodedata.normalize("NFC", g).strip().lower() for g in excluded_northern}
+    used_gloss_norm = {unicodedata.normalize("NFC", g).strip().lower() for g in gloss_map.keys()}
+    used_ids = set(labels)
+
+    display_labels: Dict[str, str] = {}
+    for g, wid in gloss_map.items():
+        display_labels.setdefault(wid, unicodedata.normalize("NFC", g).strip())
+
+    # Count train and test videos per gloss folder
+    counts: Dict[str, List[int]] = {}
+    for split_idx, split_name in enumerate(("train", "test")):
+        split_dir = vsl_v2_dir / split_name
+        if not split_dir.is_dir():
+            continue
+        for gdir in sorted(p for p in split_dir.iterdir() if p.is_dir()):
+            gloss_nfc = unicodedata.normalize("NFC", gdir.name).strip()
+            low = gloss_nfc.lower()
+            if not gloss_nfc or low in excluded_norm or low in used_gloss_norm:
+                continue
+            n_vids = sum(1 for v in gdir.iterdir() if v.is_file() and v.suffix.lower() in VIDEO_EXTS)
+            if n_vids <= 0:
+                continue
+            row = counts.setdefault(gloss_nfc, [0, 0])
+            row[split_idx] += n_vids
+
+    # Prefer glosses present in BOTH train and test with strong sample balance
+    ranked = sorted(
+        counts.items(),
+        key=lambda kv: (
+            1 if (kv[1][0] > 0 and kv[1][1] > 0) else 0,
+            min(kv[1][0], kv[1][1] * 4),
+            kv[1][0] + kv[1][1],
+            kv[0],
+        ),
+        reverse=True,
+    )
+
+    desired_total_labels = max(len(labels), int(target_words) + 1)  # +1 for `none`
+    for gloss_nfc, _ in ranked:
+        if len(labels) >= desired_total_labels:
+            break
+        base_id = slugify_vietnamese_word_id(gloss_nfc)
+        wid = base_id
+        suffix = 2
+        while wid in used_ids:
+            wid = f"{base_id}_{suffix}"
+            suffix += 1
+        used_ids.add(wid)
+        labels.append(wid)
+        gloss_map[gloss_nfc] = wid
+        display_labels[wid] = gloss_nfc
+
+    word_count = len([w for w in labels if w != "none"])
+    new_cfg = json.loads(json.dumps(base_cfg))
+    new_cfg["dialect"] = "SOUTH_VSL"
+    new_cfg["dialectNote"] = (
+        f"100% ngôn ngữ ký hiệu Miền Nam ({word_count} từ chọn lọc từ bộ VSL400 Lâm Đồng - TP.HCM, "
+        "loại trừ hoàn toàn biến thể Miền Bắc)."
+    )
+    new_cfg["bundleVersion"] = f"3.0.0-south{word_count}-v1"
+    new_cfg["preprocessVersion"] = "vsl-hcm-310-v2" if int(feature_dim) == FEATURE_DIM_310 else "vsl-hcm-262-v1"
+    new_cfg["features"] = int(feature_dim)
+    new_cfg["labels"] = labels
+    new_cfg["glossMap"] = gloss_map
+    new_cfg["excludedNorthernGlosses"] = excluded_northern
+    stages = dict(new_cfg.get("stages", {}))
+    stages["stage_auto"] = list(labels)
+    new_cfg["stages"] = stages
+    tuning = dict(new_cfg.get("trainingTuning", {}))
+    if word_count >= 100:
+        tuning["noneClassWeight"] = max(float(tuning.get("noneClassWeight", 1.55)), 1.80)
+        tuning["hardNoneCount"] = max(int(tuning.get("hardNoneCount", 420)), 500)
+    new_cfg["trainingTuning"] = tuning
+    return new_cfg, display_labels
+
+
 def _build_oov_exclude_substrings(
     gloss_map: Dict[str, str],
     excluded_northern: Sequence[str] = ("Giúp",),
@@ -108,8 +216,15 @@ def collect_vsl_v2_jobs(
     oov_exclude = _build_oov_exclude_substrings(active_gloss_map, excluded_northern)
     excluded_found: set[str] = set()
 
-    train_oov_cap = max(0, int(round(oov_none_limit * 0.8)))
-    test_oov_cap = max(0, oov_none_limit - train_oov_cap)
+    if oov_none_limit >= 1200:
+        test_oov_cap = min(260, max(60, int(round(oov_none_limit * 0.12))))
+        train_oov_cap = max(0, oov_none_limit - test_oov_cap)
+    elif oov_none_limit >= 500:
+        test_oov_cap = min(140, max(40, int(round(oov_none_limit * 0.14))))
+        train_oov_cap = max(0, oov_none_limit - test_oov_cap)
+    else:
+        train_oov_cap = max(0, int(round(oov_none_limit * 0.8)))
+        test_oov_cap = max(0, oov_none_limit - train_oov_cap)
 
     for split_name in ("train", "test"):
         split_dir = vsl_v2_dir / split_name
@@ -140,7 +255,13 @@ def collect_vsl_v2_jobs(
             else:
                 if any(sub in low for sub in oov_exclude):
                     continue
-                for vp in vids[:2]:
+                if oov_none_limit >= 1200:
+                    per_oov_gloss_cap = 14 if split_name == "train" else 4
+                elif split_name == "train" and oov_none_limit >= 500:
+                    per_oov_gloss_cap = 4
+                else:
+                    per_oov_gloss_cap = 2
+                for vp in vids[:per_oov_gloss_cap]:
                     rel_id = f"{split_hint}/none/{gdir.name}__{vp.name}"
                     oov_pool.append((gloss_nfc, vp, rel_id))
 
@@ -360,11 +481,13 @@ def _extract_single_video(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Extract MediaPipe 30x262 dataset with primary-signer lock.")
+    parser = argparse.ArgumentParser(description="Extract MediaPipe 30x262 or 30x310 dataset with primary-signer lock.")
     parser.add_argument("--config", default=str(REPO_ROOT / "ml/config/vsl_hcm_v1.json"))
     parser.add_argument("--raw-dir", default="", help="Optional self-recorded root structured as <signer_id>/<word_id>/*.mp4")
     parser.add_argument("--vsl-v2-dir", default="", help="Optional Kaggle vsl-v2 frame_splited folder containing train/ and test/")
     parser.add_argument("--vsl2-oov-none", type=int, default=240, help="Max non-target clips from vsl-v2 sampled into `none`")
+    parser.add_argument("--auto-top-words", type=int, default=0, help="If >0, auto-select top N pure-Southern words from vsl-v2 while preserving base config words")
+    parser.add_argument("--feature-dim", type=int, choices=[FEATURE_DIM, FEATURE_DIM_310], default=FEATURE_DIM, help="Feature vector width: 262 (classic) or 310 (262 + 48 hand-geometry angles)")
     parser.add_argument("--vsl400-zip-dir", default="", help="Optional folder containing VSL400 Drive Part_*.zip archives for streaming multi-view extraction")
     parser.add_argument("--vsl400-views", default="left_view,right_view,front_view", help="Comma-separated VSL400 views to include from zip archives")
     parser.add_argument("--vsl400-max-per-word-view", type=int, default=20, help="Max clips per (word, view) streamed from VSL400 zip archives")
@@ -378,6 +501,30 @@ def main() -> None:
     from tqdm import tqdm
 
     cfg = json.loads(Path(args.config).read_text(encoding="utf-8"))
+    out_path = Path(args.out_npz)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    display_labels: Dict[str, str] = {
+        wid: unicodedata.normalize("NFC", g).strip()
+        for g, wid in cfg.get("glossMap", VSL_V2_GLOSS_TO_WORD).items()
+    }
+    if int(args.auto_top_words) > 0 and args.vsl_v2_dir and Path(args.vsl_v2_dir).exists():
+        cfg, display_labels = build_auto_south_config(
+            base_cfg=cfg,
+            vsl_v2_dir=Path(args.vsl_v2_dir),
+            target_words=int(args.auto_top_words),
+            feature_dim=int(args.feature_dim),
+        )
+        word_cnt = len([w for w in cfg["labels"] if w != "none"])
+        auto_cfg_path = out_path.with_name(f"vsl_south_{word_cnt}_auto.json")
+        auto_cfg_path.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+        out_path.with_name("display_labels.json").write_text(
+            json.dumps(display_labels, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+        print(f"Auto-selected {word_cnt} Southern VSL words -> {auto_cfg_path}")
+    elif int(args.feature_dim) == FEATURE_DIM_310:
+        cfg["features"] = FEATURE_DIM_310
+        cfg["preprocessVersion"] = "vsl-hcm-310-v2"
+
     labels: List[str] = list(cfg["labels"])
     label_to_idx: Dict[str, int] = {w: i for i, w in enumerate(labels)}
     ps = cfg["primarySigner"]
@@ -485,7 +632,7 @@ def main() -> None:
         vision.PoseLandmarker.create_from_options(pose_opts) as pose_lm,
         vision.HandLandmarker.create_from_options(hand_opts) as hand_lm,
     ):
-        for signer_id, wid, vpath, rel_id, split_hint in tqdm(jobs, desc="Extracting 30x262"):
+        for signer_id, wid, vpath, rel_id, split_hint in tqdm(jobs, desc=f"Extracting 30x{args.feature_dim}"):
             seq, h_rate, p_rate, mean_luma, mean_blur, dur_sec = _extract_single_video(
                 vpath, pose_lm, hand_lm, tracker_cfg
             )
@@ -504,6 +651,8 @@ def main() -> None:
                 )
                 continue
 
+            if int(args.feature_dim) == FEATURE_DIM_310:
+                seq = expand_sequence_262_to_310(seq)
             features_list.append(seq)
             y_list.append(label_to_idx[wid])
             signers_list.append(signer_id)
@@ -548,6 +697,8 @@ def main() -> None:
                             if has_pose < 8 or dur_sec < 0.35 or (wid != "none" and valid_hands < min_valid_hand_frames):
                                 skipped.append({"clipId": rel_id, "pose_steps": has_pose, "hand_steps": valid_hands})
                                 continue
+                            if int(args.feature_dim) == FEATURE_DIM_310:
+                                seq = expand_sequence_262_to_310(seq)
                             features_list.append(seq)
                             y_list.append(label_to_idx[wid])
                             signers_list.append(signer_id)

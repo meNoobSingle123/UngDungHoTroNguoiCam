@@ -12,16 +12,16 @@ import labels from '../../recognizer-bundle/labels.json';
 import meta from '../../recognizer-bundle/meta.json';
 import type { RecognizerEvent } from '@sign/recognizer-contract';
 
-describe('nativeSignRecognizer adapter & trained South-55 bundle', () => {
-  test('bundled labels.json and meta.json pass 55-word pure-Southern VSL contract', () => {
-    expect(labels).toHaveLength(56);
+describe('nativeSignRecognizer adapter & trained South-45 Conformer bundle', () => {
+  test('bundled labels.json and meta.json pass 45-word pure-Southern VSL contract', () => {
+    expect(labels).toHaveLength(46);
     expect(labels[0]).toBe('none');
-    expect(meta.version).toBe('2.0.0-south55-v1');
+    expect(meta.version).toBe('2.1.0-south45-v1');
     expect(meta.preprocessVersion).toBe('vsl-hcm-262-v1');
     expect(meta.steps).toBe(30);
     expect(meta.features).toBe(262);
     const enabled = meta.words.filter((w) => w.enabled);
-    expect(enabled).toHaveLength(40);
+    expect(enabled).toHaveLength(41);
     expect(enabled.every((w) => w.valAcc >= 0.9)).toBe(true);
   });
 

@@ -11,8 +11,10 @@ import numpy as np
 from .features import (
     COORD_CLIP,
     FEATURE_DIM,
+    FEATURE_DIM_310,
     UPPER_POSE_INDICES,
     WINDOW_STEPS,
+    expand_sequence_262_to_310,
     finalize_temporal_262,
     resample_static_frames_linear,
 )
@@ -158,8 +160,12 @@ def augment_sequence_262(
     - scale/distance, camera tilt (+/-18 deg), mild vertical perspective foreshortening, jitter, and mirroring.
     """
     arr = np.asarray(seq, dtype=np.float32)
-    if arr.shape != (WINDOW_STEPS, FEATURE_DIM):
-        raise ValueError(f"Expected ({WINDOW_STEPS}, {FEATURE_DIM}), got {arr.shape}")
+    if arr.ndim != 2 or arr.shape[0] != WINDOW_STEPS or arr.shape[1] not in (FEATURE_DIM, FEATURE_DIM_310):
+        raise ValueError(
+            f"Expected ({WINDOW_STEPS}, {FEATURE_DIM}) or ({WINDOW_STEPS}, {FEATURE_DIM_310}), got {arr.shape}"
+        )
+    want_310 = arr.shape[1] == FEATURE_DIM_310
+    base_arr = arr[:, :FEATURE_DIM]
 
     # 1. Temporal augmentation: mix of sliding sub-window crop, low-FPS subsampling, and speed warp
     mode_p = float(rng.random())
@@ -167,19 +173,19 @@ def augment_sequence_262(
         # Sub-window crop (60%-92% of clip) to match live rolling-window framing on Android
         crop_len = int(rng.integers(int(WINDOW_STEPS * 0.60), max(int(WINDOW_STEPS * 0.92), 19)))
         start = int(rng.integers(0, WINDOW_STEPS - crop_len + 1))
-        warped = resample_static_frames_linear(arr[start : start + crop_len], target_steps=WINDOW_STEPS)
+        warped = resample_static_frames_linear(base_arr[start : start + crop_len], target_steps=WINDOW_STEPS)
     elif mode_p < 0.55:
         # Simulate Android CPU camera at 8-18 FPS followed by linear resampling
         sim_frames = int(rng.integers(8, 19))
         sub_idx = np.round(np.linspace(0, WINDOW_STEPS - 1, sim_frames)).astype(int)
-        warped = resample_static_frames_linear(arr[sub_idx], target_steps=WINDOW_STEPS)
+        warped = resample_static_frames_linear(base_arr[sub_idx], target_steps=WINDOW_STEPS)
     else:
         speed = float(rng.uniform(0.75, 1.30))
         shift_frames = float(rng.uniform(-4.0, 4.0))
         center = (WINDOW_STEPS - 1) * 0.5
         grid = center + (np.arange(WINDOW_STEPS, dtype=np.float32) - center) / speed + shift_frames
         idx = np.clip(np.round(grid), 0, WINDOW_STEPS - 1).astype(int)
-        warped = arr[idx].copy()
+        warped = base_arr[idx].copy()
 
     # 2. Spatial scale, 2D in-plane tilt (+/-18 deg), mild vertical perspective warp, and jitter
     scale = float(rng.uniform(0.85, 1.16))
@@ -232,7 +238,8 @@ def augment_sequence_262(
     if allow_mirror and float(rng.random()) < 0.35:
         warped = mirror_sequence_262(warped)
 
-    return finalize_temporal_262(warped)
+    final262 = finalize_temporal_262(warped)
+    return expand_sequence_262_to_310(final262) if want_310 else final262
 
 
 def _hand_activity_and_height(seq: np.ndarray, start_col: int, flag_col: int) -> tuple[float, float]:
@@ -325,11 +332,13 @@ def synthesize_hard_none_samples(
 
     Helps suppress false-positive word locks when the user pauses, rests hands, or starts raising a hand.
     """
+    out_dim = int(X_train_base.shape[2]) if X_train_base.ndim == 3 and len(X_train_base) > 0 else FEATURE_DIM
     if len(X_train_base) == 0 or target_count <= 0:
         return (
-            np.zeros((0, WINDOW_STEPS, FEATURE_DIM), dtype=np.float32),
+            np.zeros((0, WINDOW_STEPS, out_dim), dtype=np.float32),
             np.zeros((0,), dtype=np.int64),
         )
+    want_310 = out_dim == FEATURE_DIM_310
 
     rng = np.random.default_rng(seed)
     word_indices = np.flatnonzero(y_train_base != none_index)
@@ -337,7 +346,7 @@ def synthesize_hard_none_samples(
 
     samples: List[np.ndarray] = []
     for k in range(int(target_count)):
-        src = np.asarray(X_train_base[int(pool[int(rng.integers(0, len(pool)))])], dtype=np.float32)
+        src = np.asarray(X_train_base[int(pool[int(rng.integers(0, len(pool)))])], dtype=np.float32)[:, :FEATURE_DIM]
         mode = k % 4
         if mode == 0:
             # Neutral resting/start pose held still with slight breathing jitter (first 1-3 frames)
@@ -360,11 +369,11 @@ def synthesize_hard_none_samples(
             seq[:, 258:260] = 0.0
             seq = finalize_temporal_262(seq)
         else:
-            # Cross-clip random splice (first 10 frames of clip A + last 10 of clip B = transition)
-            src_b = np.asarray(X_train_base[int(pool[int(rng.integers(0, len(pool)))])], dtype=np.float32)
+            # Cross-clip random splice (first 6 frames of clip A + last 6 of clip B = transition)
+            src_b = np.asarray(X_train_base[int(pool[int(rng.integers(0, len(pool)))])], dtype=np.float32)[:, :FEATURE_DIM]
             spliced = np.concatenate([src[:6], src_b[-6:]], axis=0)
             seq = resample_static_frames_linear(spliced, target_steps=WINDOW_STEPS)
-        samples.append(seq)
+        samples.append(expand_sequence_262_to_310(seq) if want_310 else seq)
 
     X_neg = np.stack(samples, axis=0).astype(np.float32)
     y_neg = np.full(len(samples), int(none_index), dtype=np.int64)

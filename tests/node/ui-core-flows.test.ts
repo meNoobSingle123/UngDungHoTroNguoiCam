@@ -4,6 +4,7 @@ import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { WORD_IDS } from '@sign/recognizer-contract';
+import { composeVietnameseSentence } from '../../src/features/camera/vslSentenceComposer.ts';
 import { VI_STRINGS } from '../../src/core/i18n/vi.ts';
 import {
   FONT_SCALE_MULTIPLIERS,
@@ -194,6 +195,36 @@ describe('U-08 Camera sentence flow & MockEngine-free production src', () => {
     const resumed = freeFlow.resumeCapture(18000);
     assert.equal(resumed.phase, 'capturing');
     assert.equal(resumed.composingWords.length, 2);
+  });
+
+  it('composeVietnameseSentence reorders VSL sequences (45 & 210+ words) into natural Vietnamese', () => {
+    assert.equal(composeVietnameseSentence(['toi', 'met']), 'Tôi bị mệt.');
+    assert.equal(composeVietnameseSentence(['toi', 'pho', 'muon', 'an']), 'Tôi muốn ăn phở.');
+    assert.equal(
+      composeVietnameseSentence(['bay_gio', 'toi', 'benh_vien', 'kham_benh']),
+      'Bây giờ tôi đi khám bệnh ở bệnh viện.'
+    );
+    assert.equal(
+      composeVietnameseSentence(['xin_chao', 'toi', 'can', 'taxi', 'nhanh']),
+      'Xin chào, tôi cần gọi taxi nhanh.'
+    );
+    assert.equal(
+      composeVietnameseSentence(['me', 'dau', 'can', 'bac_si']),
+      'Mẹ bị đau, cần bác sĩ.'
+    );
+    assert.equal(
+      composeVietnameseSentence(['toi', 'toi', 'muon', 'nghi_ngoi', 'ngu']),
+      'Tôi muốn nghỉ ngơi và ngủ.'
+    );
+    assert.equal(
+      composeVietnameseSentence(['dong_y', 'cam_on']),
+      'Đồng ý, cảm ơn.'
+    );
+    // Supports arbitrary extended 210+ words via dynamic display map
+    assert.equal(
+      composeVietnameseSentence(['toi', 'mua', 'banh_mi'], { banh_mi: 'Bánh mì' }),
+      'Tôi mua bánh mì.'
+    );
   });
 
   it('src/ contains zero MockEngine or recognizer-mock references', () => {

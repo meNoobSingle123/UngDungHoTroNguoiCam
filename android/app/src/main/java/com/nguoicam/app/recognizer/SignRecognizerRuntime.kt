@@ -107,6 +107,7 @@ object SignRecognizerRuntime {
   @Volatile private var desiredFacing: String = "front"
   @Volatile private var windowMs: Long = 1000L
   @Volatile private var numClasses: Int = 21
+  @Volatile private var modelFeatureDim: Int = FEATURE_DIM
   @Volatile private var modelsLoaded: Boolean = false
   @Volatile private var sensorTargetRotation: Int = Surface.ROTATION_0
   @Volatile private var hostPaused: Boolean = false
@@ -310,11 +311,12 @@ object SignRecognizerRuntime {
   }
 
   fun verifyGoldenSample(context: Context, flatFramesIn: FloatArray): FloatArray {
-    if (flatFramesIn.size != STEPS * FEATURE_DIM) {
-      throw IllegalArgumentException("Expected ${STEPS * FEATURE_DIM} floats, got ${flatFramesIn.size}")
-    }
     synchronized(initLock) {
       ensureModelsLoadedLocked(context.applicationContext)
+      val expectedLen = STEPS * modelFeatureDim
+      if (flatFramesIn.size != expectedLen) {
+        throw IllegalArgumentException("Expected $expectedLen floats, got ${flatFramesIn.size}")
+      }
       val interp = requireNotNull(tflite)
       val inBuf = requireNotNull(inputBuffer)
       val outArr = requireNotNull(outputBuffer)
@@ -393,12 +395,18 @@ object SignRecognizerRuntime {
           setNumThreads(2)
         }
         val interp = Interpreter(modelBuffer, options)
+        val inShape = interp.getInputTensor(0).shape()
+        modelFeatureDim = if (inShape.size >= 3 && inShape[2] == FeatureExtractor262.FEATURE_DIM_310) {
+          FeatureExtractor262.FEATURE_DIM_310
+        } else {
+          FEATURE_DIM
+        }
         tflite = interp
-        inputBuffer = ByteBuffer.allocateDirect(STEPS * FEATURE_DIM * 4).order(ByteOrder.nativeOrder())
+        inputBuffer = ByteBuffer.allocateDirect(STEPS * modelFeatureDim * 4).order(ByteOrder.nativeOrder())
         outputBuffer = Array(1) { FloatArray(numClasses) }
         Log.i(
           TAG,
-          "Models loaded OK: classes=$numClasses, inputShape=${interp.getInputTensor(0).shape().contentToString()}, outputShape=${interp.getOutputTensor(0).shape().contentToString()}"
+          "Models loaded OK: classes=$numClasses, featureDim=$modelFeatureDim, inputShape=${inShape.contentToString()}, outputShape=${interp.getOutputTensor(0).shape().contentToString()}"
         )
       }
       modelsLoaded = true
@@ -629,7 +637,12 @@ object SignRecognizerRuntime {
     inBuf: ByteBuffer,
     outArr: Array<FloatArray>,
   ): FloatArray {
-    val seqFlat = FeatureExtractor262.buildResampledSequence(frames, STEPS)
+    val seq262 = FeatureExtractor262.buildResampledSequence(frames, STEPS)
+    val seqFlat = if (modelFeatureDim == FeatureExtractor262.FEATURE_DIM_310) {
+      FeatureExtractor262.expandSequence262To310Flat(seq262, STEPS)
+    } else {
+      seq262
+    }
     inBuf.rewind()
     inBuf.asFloatBuffer().put(seqFlat)
     interp.run(inBuf, outArr)

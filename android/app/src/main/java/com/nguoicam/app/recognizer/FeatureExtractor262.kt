@@ -18,8 +18,23 @@ import kotlin.math.sqrt
  */
 object FeatureExtractor262 {
   const val FEATURE_DIM = 262
+  const val FEATURE_DIM_310 = 310
   const val WINDOW_STEPS = 30
   const val COORD_CLIP = 6.0f
+
+  // 15 joint-flexion triplets matching ml/src/features.py:HAND_ANGLE_TRIPLETS 1:1
+  private val HAND_ANGLE_TRIPLETS = intArrayOf(
+    0, 1, 2, 1, 2, 3, 2, 3, 4,
+    0, 5, 6, 5, 6, 7, 6, 7, 8,
+    0, 9, 10, 9, 10, 11, 10, 11, 12,
+    0, 13, 14, 13, 14, 15, 14, 15, 16,
+    0, 17, 18, 17, 18, 19, 18, 19, 20,
+  )
+
+  // 6 fingertip splay pairs from wrist matching ml/src/features.py:HAND_SPLAY_PAIRS 1:1
+  private val HAND_SPLAY_PAIRS = intArrayOf(
+    4, 8, 8, 12, 12, 16, 16, 20, 4, 12, 4, 20,
+  )
 
   val UPPER_POSE_INDICES = intArrayOf(0, 9, 10, 11, 12, 13, 14, 15, 16, 23, 24)
   val POSE_MOTION_SUBINDICES = intArrayOf(0, 5, 6)
@@ -306,5 +321,85 @@ object FeatureExtractor262 {
         flat[i] = if (v > 0f) COORD_CLIP else -COORD_CLIP
       }
     }
+  }
+
+  private fun cosBetween3d(
+    ux: Float, uy: Float, uz: Float,
+    vx: Float, vy: Float, vz: Float,
+  ): Float {
+    val nu = sqrt(ux * ux + uy * uy + uz * uz)
+    val nv = sqrt(vx * vx + vy * vy + vz * vz)
+    if (nu < 1e-6f || nv < 1e-6f) return 0.0f
+    return ((ux * vx + uy * vy + uz * vz) / (nu * nv)).coerceIn(-1.0f, 1.0f)
+  }
+
+  private fun writeHandGeom24(
+    src: FloatArray,
+    handBase: Int,
+    dst: FloatArray,
+    dstOffset: Int,
+  ) {
+    var k = 0
+    var tIdx = 0
+    while (tIdx < HAND_ANGLE_TRIPLETS.size) {
+      val a = handBase + HAND_ANGLE_TRIPLETS[tIdx] * 3
+      val b = handBase + HAND_ANGLE_TRIPLETS[tIdx + 1] * 3
+      val c = handBase + HAND_ANGLE_TRIPLETS[tIdx + 2] * 3
+      dst[dstOffset + k] = cosBetween3d(
+        src[b] - src[a], src[b + 1] - src[a + 1], src[b + 2] - src[a + 2],
+        src[c] - src[b], src[c + 1] - src[b + 1], src[c + 2] - src[b + 2],
+      )
+      k += 1
+      tIdx += 3
+    }
+    val w = handBase
+    var pIdx = 0
+    while (pIdx < HAND_SPLAY_PAIRS.size) {
+      val i = handBase + HAND_SPLAY_PAIRS[pIdx] * 3
+      val j = handBase + HAND_SPLAY_PAIRS[pIdx + 1] * 3
+      dst[dstOffset + k] = cosBetween3d(
+        src[i] - src[w], src[i + 1] - src[w + 1], src[i + 2] - src[w + 2],
+        src[j] - src[w], src[j + 1] - src[w + 1], src[j + 2] - src[w + 2],
+      )
+      k += 1
+      pIdx += 2
+    }
+    val iMcp = handBase + 5 * 3
+    val pMcp = handBase + 17 * 3
+    val ux = src[iMcp] - src[w]
+    val uy = src[iMcp + 1] - src[w + 1]
+    val uz = src[iMcp + 2] - src[w + 2]
+    val vx = src[pMcp] - src[w]
+    val vy = src[pMcp + 1] - src[w + 1]
+    val vz = src[pMcp + 2] - src[w + 2]
+    val nx = uy * vz - uz * vy
+    val ny = uz * vx - ux * vz
+    val nz = ux * vy - uy * vx
+    val norm = sqrt(nx * nx + ny * ny + nz * nz)
+    if (norm >= 1e-6f) {
+      dst[dstOffset + 21] = nx / norm
+      dst[dstOffset + 22] = ny / norm
+      dst[dstOffset + 23] = nz / norm
+    }
+  }
+
+  /**
+   * Expand a finalized `(steps * 262)` flat sequence to `(steps * 310)` by appending
+   * 48 finger-flexion, finger-splay & palm-normal features (1:1 parity with `ml/src/features.py`).
+   */
+  fun expandSequence262To310Flat(flat262: FloatArray, steps: Int = WINDOW_STEPS): FloatArray {
+    val out = FloatArray(steps * FEATURE_DIM_310)
+    for (t in 0 until steps) {
+      val sOff = t * FEATURE_DIM
+      val dOff = t * FEATURE_DIM_310
+      System.arraycopy(flat262, sOff, out, dOff, FEATURE_DIM)
+      if (flat262[sOff + 258] > 0.5f) {
+        writeHandGeom24(flat262, sOff, out, dOff + 262)
+      }
+      if (flat262[sOff + 259] > 0.5f) {
+        writeHandGeom24(flat262, sOff + 63, out, dOff + 286)
+      }
+    }
+    return out
   }
 }

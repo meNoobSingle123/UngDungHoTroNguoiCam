@@ -8,7 +8,7 @@ from typing import Any, Dict, Sequence
 
 import numpy as np
 
-from .features import FEATURE_DIM, WINDOW_STEPS
+from .features import FEATURE_DIM, FEATURE_DIM_310, WINDOW_STEPS
 
 
 SUPPORTED_BACKBONES = (
@@ -20,10 +20,13 @@ SUPPORTED_BACKBONES = (
     "tcn_only",
 )
 
+ALL_BACKBONES = ("squeezeformer",) + SUPPORTED_BACKBONES
+
 BACKBONE_DESCRIPTIONS: Dict[str, str] = {
+    "squeezeformer": "Squeezeformer-VSL (5-Stream + DepthwiseConv + MHSA + Swish FFN + SE + Attention Pool)",
     "conformer": "Mobile Conformer (Multi-Stream + MHSA + DepthwiseConv1D + Attention Pool)",
     "mstcn_transformer": "Multi-Scale TCN (k=3,5,7) + Transformer Encoder + Attention Pool",
-    "part_fusion_net": "Part-Aware 4-Stream (LH/RH/Pose/Motion) + SE + MS-TCN + Attention Pool",
+    "part_fusion_net": "Part-Aware Multi-Stream (LH/RH/Pose/Motion/Geom) + SE + MS-TCN + Attention Pool",
     "tcn_bigru": "Multi-Stream Dilated TCN + BiGRU + Attention Pool",
     "bigru_only": "Baseline Bidirectional GRU (classic reference)",
     "tcn_only": "Baseline Dilated TCN (classic reference)",
@@ -272,11 +275,13 @@ def _build_multi_stream_stem(
     dropout_rate: float,
     reg: Any,
     use_se: bool = False,
+    features: int = FEATURE_DIM,
 ) -> Any:
-    """Project Left Hand, Right Hand, Pose/Face, and Motion/Distances with dedicated normalization.
+    """Project Left Hand, Right Hand, Pose/Face, Motion/Distances, and optional 48-dim Hand Geometry.
 
     Applying LayerNorm directly to the motion/distance slice ([159:258]) prevents tiny 0.03-0.08
-    velocities from being drowned out by 20x larger static coordinates.
+    velocities from being drowned out by 20x larger static coordinates. When `features >= 310`,
+    a dedicated 5th stream encodes invariant 3D finger-flexion angles, splay angles, and palm normals.
     """
     from tensorflow.keras import layers
 
@@ -305,9 +310,19 @@ def _build_multi_stream_stem(
     motion_emb = layers.Dense(64, activation="gelu", kernel_regularizer=reg, name="motion_proj")(motion_norm)
     motion_emb = layers.LayerNormalization(epsilon=1e-5, name="motion_ln")(motion_emb)
 
-    fused = layers.Concatenate(name="stream_concat")([lh_emb, rh_emb, pose_emb, motion_emb])
+    streams = [lh_emb, rh_emb, pose_emb, motion_emb]
+    total_channels = 192
+    if int(features) >= FEATURE_DIM_310:
+        geom_in = FeatureSlice(262, FEATURE_DIM_310, name="slice_hand_geom")(inp)
+        geom_norm = layers.LayerNormalization(epsilon=1e-5, name="geom_pre_ln")(geom_in)
+        geom_emb = layers.Dense(48, activation="gelu", kernel_regularizer=reg, name="geom_proj")(geom_norm)
+        geom_emb = layers.LayerNormalization(epsilon=1e-5, name="geom_ln")(geom_emb)
+        streams.append(geom_emb)
+        total_channels += 48
+
+    fused = layers.Concatenate(name="stream_concat")(streams)
     if use_se:
-        fused = _squeeze_excite_1d(fused, channels=192, prefix="stem_se", reg=reg)
+        fused = _squeeze_excite_1d(fused, channels=total_channels, prefix="stem_se", reg=reg)
     x = layers.Dense(d_model, activation="gelu", kernel_regularizer=reg, name="spatial_proj")(fused)
     x = layers.LayerNormalization(epsilon=1e-5, name="spatial_ln")(x)
     if dropout_rate > 0.0:
@@ -428,6 +443,62 @@ def _multiscale_tcn_block(
     return layers.Add(name=f"{prefix}_res")([x, h])
 
 
+def _squeezeformer_block(
+    x: Any,
+    steps: int,
+    d_model: int,
+    num_heads: int,
+    conv_kernel: int,
+    dropout_rate: float,
+    reg: Any,
+    prefix: str,
+) -> Any:
+    """Squeezeformer-inspired mobile block (100% TFLite BUILTINS): MHSA -> FFN -> DWConv+SE -> FFN."""
+    from tensorflow.keras import layers
+
+    # 1. Pre-Norm Multi-Head Self-Attention
+    att_in = layers.LayerNormalization(epsilon=1e-5, name=f"{prefix}_mhsa_ln")(x)
+    att = _mobile_mhsa_1d(att_in, steps=steps, d_model=d_model, num_heads=num_heads, reg=reg, prefix=prefix)
+    if dropout_rate > 0.0:
+        att = layers.SpatialDropout1D(min(0.35, dropout_rate * 0.65), name=f"{prefix}_mhsa_drop")(att)
+    x = layers.Add(name=f"{prefix}_mhsa_res")([x, att])
+
+    # 2. Compact Swish Feed-Forward
+    ff1 = layers.LayerNormalization(epsilon=1e-5, name=f"{prefix}_ff1_ln")(x)
+    ff1 = layers.Dense(int(d_model * 2), activation="swish", kernel_regularizer=reg, name=f"{prefix}_ff1_up")(ff1)
+    if dropout_rate > 0.0:
+        ff1 = layers.Dropout(dropout_rate, name=f"{prefix}_ff1_drop")(ff1)
+    ff1 = layers.Dense(d_model, kernel_regularizer=reg, name=f"{prefix}_ff1_down")(ff1)
+    x = layers.Add(name=f"{prefix}_ff1_res")([x, ff1])
+
+    # 3. Depthwise-Separable Temporal Conv with Channel SE (models fast finger + wrist arcs)
+    c = layers.LayerNormalization(epsilon=1e-5, name=f"{prefix}_conv_ln1")(x)
+    c = layers.Dense(d_model, activation="swish", kernel_regularizer=reg, name=f"{prefix}_conv_pw1")(c)
+    c = layers.DepthwiseConv1D(
+        kernel_size=conv_kernel,
+        padding="same",
+        depth_multiplier=1,
+        depthwise_regularizer=reg,
+        name=f"{prefix}_conv_dw",
+    )(c)
+    c = layers.LayerNormalization(epsilon=1e-5, name=f"{prefix}_conv_ln2")(c)
+    c = layers.Activation("swish", name=f"{prefix}_conv_act")(c)
+    c = _squeeze_excite_1d(c, channels=d_model, prefix=f"{prefix}_conv_se", reg=reg)
+    if dropout_rate > 0.0:
+        c = layers.SpatialDropout1D(min(0.35, dropout_rate * 0.65), name=f"{prefix}_conv_drop")(c)
+    c = layers.Dense(d_model, kernel_regularizer=reg, name=f"{prefix}_conv_pw2")(c)
+    x = layers.Add(name=f"{prefix}_conv_res")([x, c])
+
+    # 4. Second Swish Feed-Forward + Output LayerNorm
+    ff2 = layers.LayerNormalization(epsilon=1e-5, name=f"{prefix}_ff2_ln")(x)
+    ff2 = layers.Dense(int(d_model * 2), activation="swish", kernel_regularizer=reg, name=f"{prefix}_ff2_up")(ff2)
+    if dropout_rate > 0.0:
+        ff2 = layers.Dropout(dropout_rate, name=f"{prefix}_ff2_drop")(ff2)
+    ff2 = layers.Dense(d_model, kernel_regularizer=reg, name=f"{prefix}_ff2_down")(ff2)
+    x = layers.Add(name=f"{prefix}_ff2_res")([x, ff2])
+    return layers.LayerNormalization(epsilon=1e-5, name=f"{prefix}_out_ln")(x)
+
+
 def build_vsl_temporal_model(
     num_classes: int = 21,
     steps: int = WINDOW_STEPS,
@@ -437,24 +508,26 @@ def build_vsl_temporal_model(
     backbone: str = "conformer",
     batch_size: int | None = None,
 ) -> Any:
-    """Build compact TFLite-BUILTIN temporal classifier across 6 modern & baseline architectures."""
-    if backbone not in SUPPORTED_BACKBONES:
-        raise ValueError(f"Unsupported backbone '{backbone}', choose from {SUPPORTED_BACKBONES}")
+    """Build compact TFLite-BUILTIN temporal classifier across modern & baseline architectures."""
+    if backbone not in ALL_BACKBONES:
+        raise ValueError(f"Unsupported backbone '{backbone}', choose from {ALL_BACKBONES}")
 
     import tensorflow as tf
     from tensorflow.keras import layers, regularizers
 
     reg = regularizers.l2(l2_weight) if l2_weight > 0.0 else None
     inp = layers.Input(shape=(steps, features), batch_size=batch_size, name="frames_in")
-    d_model = 128
+    is_large_vocab = int(num_classes) >= 100
+    d_model = 160 if (is_large_vocab and backbone in ("squeezeformer", "conformer")) else 128
 
-    if backbone in ("conformer", "mstcn_transformer", "part_fusion_net", "tcn_bigru"):
+    if backbone in ("squeezeformer", "conformer", "mstcn_transformer", "part_fusion_net", "tcn_bigru"):
         x = _build_multi_stream_stem(
             inp,
             d_model=d_model,
             dropout_rate=dropout_rate,
             reg=reg,
-            use_se=(backbone == "part_fusion_net"),
+            use_se=(backbone in ("squeezeformer", "part_fusion_net")),
+            features=features,
         )
     else:
         # Classic flat stem preserved for baseline comparison (`bigru_only`, `tcn_only`)
@@ -463,7 +536,16 @@ def build_vsl_temporal_model(
         if dropout_rate > 0.0:
             x = layers.SpatialDropout1D(min(0.45, dropout_rate * 0.7), name="spatial_drop")(x)
 
-    if backbone == "conformer":
+    if backbone == "squeezeformer":
+        c_stem = layers.DepthwiseConv1D(
+            kernel_size=5, padding="same", depthwise_regularizer=reg, name="sqf_pos_dw"
+        )(x)
+        x = layers.Add(name="sqf_pos_res")([x, c_stem])
+        x = _squeezeformer_block(x, steps=steps, d_model=d_model, num_heads=4, conv_kernel=9, dropout_rate=dropout_rate, reg=reg, prefix="sqf1")
+        x = _squeezeformer_block(x, steps=steps, d_model=d_model, num_heads=4, conv_kernel=7, dropout_rate=dropout_rate, reg=reg, prefix="sqf2")
+        x = _squeezeformer_block(x, steps=steps, d_model=d_model, num_heads=4, conv_kernel=5, dropout_rate=dropout_rate, reg=reg, prefix="sqf3")
+
+    elif backbone == "conformer":
         # Lightweight temporal conv stem provides conditional positional cues for self-attention
         c_stem = layers.DepthwiseConv1D(
             kernel_size=5, padding="same", depthwise_regularizer=reg, name="conf_pos_dw"
@@ -539,8 +621,8 @@ def build_vsl_temporal_model(
         )(x)
         x = layers.LayerNormalization(epsilon=1e-5, name="bigru_ln")(x)
 
-    if backbone in ("conformer", "mstcn_transformer", "part_fusion_net", "tcn_bigru"):
-        attn_pool = _attention_pool_1d(x, hidden_units=64, prefix="attn_pool", reg=reg)
+    if backbone in ("squeezeformer", "conformer", "mstcn_transformer", "part_fusion_net", "tcn_bigru"):
+        attn_pool = _attention_pool_1d(x, hidden_units=96 if is_large_vocab else 64, prefix="attn_pool", reg=reg)
         max_pool = layers.GlobalMaxPooling1D(name="gmp")(x)
         pooled = layers.Concatenate(name="pool_concat")([attn_pool, max_pool])
     else:
@@ -548,7 +630,10 @@ def build_vsl_temporal_model(
         max_pool = layers.GlobalMaxPooling1D(name="gmp")(x)
         pooled = layers.Concatenate(name="pool_concat")([avg_pool, max_pool])
 
-    head = layers.Dense(128, activation="gelu", kernel_regularizer=reg, name="head_dense")(pooled)
+    head_units = 192 if is_large_vocab else 128
+    head = layers.Dense(head_units, activation="gelu", kernel_regularizer=reg, name="head_dense")(pooled)
+    if is_large_vocab:
+        head = layers.LayerNormalization(epsilon=1e-5, name="head_ln")(head)
     if dropout_rate > 0.0:
         head = layers.Dropout(dropout_rate, name="head_drop")(head)
     logits = layers.Dense(num_classes, name="logits")(head)
@@ -558,10 +643,12 @@ def build_vsl_temporal_model(
 
 def _infer_backbone_from_model(model: Any) -> str:
     name = str(getattr(model, "name", ""))
-    for bb in SUPPORTED_BACKBONES:
+    for bb in ALL_BACKBONES:
         if name.endswith(bb):
             return bb
     layer_names = {l.name for l in getattr(model, "layers", [])}
+    if "sqf1_mhsa" in layer_names:
+        return "squeezeformer"
     if "conf1_mhsa" in layer_names:
         return "conformer"
     if "tx1_mhsa" in layer_names:

@@ -1,7 +1,7 @@
 {
   "dialect": "SOUTH_VSL",
-  "dialectNote": "100% ngon ngu ky hieu Mien Nam (VSL400 Lam Dong - TP.HCM & doi chieu QIPEDC Nam). Loai tru hoan toan bien the Mien Bac (vd: Giup Bac).",
-  "targetWordsCount": 55,
+  "dialectNote": "100% ngon ngu ky hieu Mien Nam (45 tu tach biet cao tu VSL400 Lam Dong - TP.HCM & doi chieu QIPEDC Nam). Loai tru hoan toan bien the Mien Bac (vd: Giup Bac) va cac cap trung dang tay nang.",
+  "targetWordsCount": 45,
   "excludedNorthernGlossesConfigured": [
     "Giúp"
   ],
@@ -9,9 +9,9 @@
     "Giúp"
   ],
   "vsl400ZipClipsStreamed": 0,
-  "mappedTargetGlossCount": 55,
+  "mappedTargetGlossCount": 45,
   "perWordKeptCounts": {
-    "none": 360,
+    "none": 1000,
     "xin_chao": 17,
     "cam_on": 87,
     "xin_loi": 69,
@@ -37,16 +37,9 @@
     "dung": 56,
     "sai": 56,
     "nghe": 103,
-    "noi": 70,
     "noi_chuyen": 56,
-    "chu_y": 72,
-    "tiep_tuc": 71,
-    "bo": 73,
     "me": 57,
-    "anh": 81,
-    "chi": 80,
     "em": 82,
-    "co_chu": 76,
     "kham_benh": 53,
     "met": 56,
     "nghi_ngoi": 87,
@@ -54,20 +47,17 @@
     "thuc_day": 106,
     "rua_tay": 80,
     "lam_viec": 79,
-    "xem": 70,
     "truong_hoc": 93,
-    "nha_hang": 62,
     "nha_tro": 64,
     "taxi": 74,
     "o_to": 72,
     "xa": 92,
     "thich": 81,
     "ghet": 69,
-    "khoc": 83,
     "bay_gio": 74,
     "nhanh": 64,
     "dien_thoai": 56
   },
   "duplicatesRemoved": 4,
-  "keptSamples": 4216
+  "keptSamples": 4118
 }

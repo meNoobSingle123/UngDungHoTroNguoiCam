@@ -11,7 +11,22 @@ from .primary_signer import PrimaryFrameSelection
 
 
 FEATURE_DIM = 262
+FEATURE_DIM_310 = 310
 WINDOW_STEPS = 30
+
+# 15 consecutive joint-angle triplets (a, b, c) per hand -> cos(angle(b-a, c-b))
+HAND_ANGLE_TRIPLETS: tuple[tuple[int, int, int], ...] = (
+    (0, 1, 2), (1, 2, 3), (2, 3, 4),        # Thumb
+    (0, 5, 6), (5, 6, 7), (6, 7, 8),        # Index
+    (0, 9, 10), (9, 10, 11), (10, 11, 12),  # Middle
+    (0, 13, 14), (13, 14, 15), (14, 15, 16),# Ring
+    (0, 17, 18), (17, 18, 19), (18, 19, 20),# Pinky
+)
+
+# 6 fingertip splay pairs from wrist (0) -> cos(angle(p[i]-p[0], p[j]-p[0]))
+HAND_SPLAY_PAIRS: tuple[tuple[int, int], ...] = (
+    (4, 8), (8, 12), (12, 16), (16, 20), (4, 12), (4, 20),
+)
 
 # 11 upper-body pose landmarks (nose, mouth L/R, shoulders, elbows, wrists, hips)
 UPPER_POSE_INDICES: tuple[int, ...] = (0, 9, 10, 11, 12, 13, 14, 15, 16, 23, 24)
@@ -109,11 +124,68 @@ def _write_semantic_distances(
         vec[255] = min(_dist3d(lh[0], rh[0]), COORD_CLIP)
 
 
+def _cos_between_3d(u: np.ndarray, v: np.ndarray) -> float:
+    nu = float(math.sqrt(float(np.dot(u, u))))
+    nv = float(math.sqrt(float(np.dot(v, v))))
+    if nu < 1e-6 or nv < 1e-6:
+        return 0.0
+    val = float(np.dot(u, v)) / (nu * nv)
+    return max(-1.0, min(1.0, val))
+
+
+def _compute_hand_geom_24(hand_pts: np.ndarray | None) -> np.ndarray:
+    """Compute 24 geometric hand features: 15 finger joint cosines + 6 splay cosines + 3 palm normal."""
+    out = np.zeros(24, dtype=np.float32)
+    if hand_pts is None:
+        return out
+    k = 0
+    for a, b, c in HAND_ANGLE_TRIPLETS:
+        out[k] = _cos_between_3d(hand_pts[b] - hand_pts[a], hand_pts[c] - hand_pts[b])
+        k += 1
+    w = hand_pts[0]
+    for i, j in HAND_SPLAY_PAIRS:
+        out[k] = _cos_between_3d(hand_pts[i] - w, hand_pts[j] - w)
+        k += 1
+    u = hand_pts[5] - w
+    v = hand_pts[17] - w
+    nx = float(u[1] * v[2] - u[2] * v[1])
+    ny = float(u[2] * v[0] - u[0] * v[2])
+    nz = float(u[0] * v[1] - u[1] * v[0])
+    norm = math.sqrt(nx * nx + ny * ny + nz * nz)
+    if norm >= 1e-6:
+        out[21] = nx / norm
+        out[22] = ny / norm
+        out[23] = nz / norm
+    return out
+
+
+def expand_sequence_262_to_310(seq262: np.ndarray) -> np.ndarray:
+    """Append 48 hand-geometry features (262..309) to a finalized (T, 262) sequence.
+
+    Matches Kotlin `FeatureExtractor262.expandSequence262To310Flat` 1:1.
+    """
+    arr = np.asarray(seq262, dtype=np.float32)
+    if arr.ndim != 2 or arr.shape[1] not in (FEATURE_DIM, FEATURE_DIM_310):
+        raise ValueError(f"Expected shape (T, {FEATURE_DIM}) or (T, {FEATURE_DIM_310}), got {arr.shape}")
+    base = arr[:, :FEATURE_DIM]
+    steps = base.shape[0]
+    out = np.zeros((steps, FEATURE_DIM_310), dtype=np.float32)
+    out[:, :FEATURE_DIM] = base
+    for t in range(steps):
+        if base[t, 258] > 0.5:
+            out[t, 262:286] = _compute_hand_geom_24(base[t, 0:63].reshape(21, 3))
+        if base[t, 259] > 0.5:
+            out[t, 286:310] = _compute_hand_geom_24(base[t, 63:126].reshape(21, 3))
+    return np.nan_to_num(out, nan=0.0, posinf=COORD_CLIP, neginf=-COORD_CLIP).astype(np.float32)
+
+
 def finalize_temporal_262(seq: np.ndarray) -> np.ndarray:
-    """Recompute velocities (159..248) and semantic distances (249..257) across T steps."""
-    arr = np.asarray(seq, dtype=np.float32).copy()
-    if arr.ndim != 2 or arr.shape[1] != FEATURE_DIM:
-        raise ValueError(f"Expected shape (T, {FEATURE_DIM}), got {arr.shape}")
+    """Recompute velocities (159..248), semantic distances (249..257), and optional 310-dim hand geometry."""
+    raw = np.asarray(seq, dtype=np.float32)
+    if raw.ndim != 2 or raw.shape[1] not in (FEATURE_DIM, FEATURE_DIM_310):
+        raise ValueError(f"Expected shape (T, {FEATURE_DIM}) or (T, {FEATURE_DIM_310}), got {raw.shape}")
+    want_310 = raw.shape[1] == FEATURE_DIM_310
+    arr = raw[:, :FEATURE_DIM].copy()
 
     steps = arr.shape[0]
     arr[:, 159:249] = 0.0
@@ -151,7 +223,8 @@ def finalize_temporal_262(seq: np.ndarray) -> np.ndarray:
             vel_p = np.clip(pose_norm[sub, :2] - prev_pose[sub, :2], -COORD_CLIP, COORD_CLIP)
             arr[t, 243:249] = vel_p.reshape(-1)
 
-    return np.nan_to_num(arr, nan=0.0, posinf=COORD_CLIP, neginf=-COORD_CLIP).astype(np.float32)
+    cleaned = np.nan_to_num(arr, nan=0.0, posinf=COORD_CLIP, neginf=-COORD_CLIP).astype(np.float32)
+    return expand_sequence_262_to_310(cleaned) if want_310 else cleaned
 
 
 def _interp_static_pair(f0: np.ndarray, f1: np.ndarray, alpha: float) -> np.ndarray:

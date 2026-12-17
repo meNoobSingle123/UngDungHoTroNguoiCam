@@ -27,6 +27,7 @@ from ml.src.dataset import (
     synthesize_hard_none_samples,
 )
 from ml.src.model import (
+    ALL_BACKBONES,
     BACKBONE_DESCRIPTIONS,
     SUPPORTED_BACKBONES,
     build_stateless_calibrated_inference_model,
@@ -685,6 +686,467 @@ def _save_model_comparison_png(
     plt.close(fig)
 
 
+_BACKBONE_DISPLAY_NAMES: Dict[str, str] = {
+    "squeezeformer": "Squeezeformer",
+    "conformer": "Conformer",
+    "mstcn_transformer": "MS-TCN + Transformer",
+    "part_fusion_net": "Part-Fusion Net",
+    "tcn_bigru": "TCN + BiGRU",
+    "bigru_only": "BiGRU (Cơ sở)",
+    "tcn_only": "Dilated TCN (Cơ sở)",
+}
+
+
+def _backbone_pretty(name: str) -> str:
+    return _BACKBONE_DISPLAY_NAMES.get(name, name)
+
+
+def export_individual_presentation_charts(
+    charts_dir: Path,
+    leaderboard_summary: Sequence[Dict[str, Any]],
+    selected_backbone: str,
+    stage_label: str,
+    history: Dict[str, List[float]] | None = None,
+    per_word_rows: Sequence[Dict[str, Any]] | None = None,
+    y_true: np.ndarray | None = None,
+    probs: np.ndarray | None = None,
+    lighting_stats: Dict[str, Dict[str, Any]] | None = None,
+    target_acc: float = 0.90,
+    ece_value: float | None = None,
+) -> List[Path]:
+    """Export separate 300-DPI Vietnamese-accented presentation PNGs (one chart per file, zero 'AI' wording)."""
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    plt.rcParams["font.family"] = "DejaVu Sans"
+    plt.rcParams["axes.unicode_minus"] = False
+
+    charts_dir.mkdir(parents=True, exist_ok=True)
+    saved: List[Path] = []
+
+    def _style_ax(ax: Any, grid_axis: str = "y") -> None:
+        ax.spines["top"].set_visible(False)
+        ax.spines["right"].set_visible(False)
+        ax.spines["left"].set_color("#CBD5E1")
+        ax.spines["bottom"].set_color("#CBD5E1")
+        ax.grid(True, axis=grid_axis, linestyle="--", alpha=0.32, color="#94A3B8")
+        ax.set_axisbelow(True)
+
+    if len(leaderboard_summary) >= 2:
+        names_raw = [str(r["backbone"]) for r in leaderboard_summary]
+        names = [_backbone_pretty(n) for n in names_raw]
+        x = np.arange(len(names))
+
+        # 1. Test Accuracy, Macro-F1 & Real-World Stress Accuracy
+        accs = [float(r["testAcc"]) * 100.0 for r in leaderboard_summary]
+        f1s = [float(r["testMacroF1"]) * 100.0 for r in leaderboard_summary]
+        stresses = [float(r.get("stressTestAcc", r["testAcc"])) * 100.0 for r in leaderboard_summary]
+
+        fig, ax = plt.subplots(figsize=(12.5, 6.8))
+        w = 0.25
+        b1 = ax.bar(x - w, accs, w, label="Độ chính xác tập kiểm thử (Test Acc)", color="#2563EB", edgecolor="white")
+        b2 = ax.bar(x, f1s, w, label="Macro-F1 cân bằng các từ", color="#16A34A", edgecolor="white")
+        b3 = ax.bar(x + w, stresses, w, label="Độ bền điều kiện nghiêng / 1 tay (Stress-Test)", color="#F59E0B", edgecolor="white")
+        ax.axhline(90.0, color="#475569", linestyle="--", linewidth=1.2, label="Mốc mục tiêu 90%")
+        for bars in (b1, b2, b3):
+            for bar in bars:
+                h = bar.get_height()
+                ax.text(
+                    bar.get_x() + bar.get_width() / 2.0,
+                    h + 0.9,
+                    f"{h:.1f}%",
+                    ha="center",
+                    va="bottom",
+                    fontsize=8.2,
+                    fontweight="bold",
+                    color="#0F172A",
+                )
+        ax.set_title(
+            f"So sánh Độ chính xác, Macro-F1 và Độ bền thực tế ({stage_label})",
+            fontsize=13.5,
+            fontweight="bold",
+            pad=18,
+            color="#0F172A",
+        )
+        ax.set_ylabel("Tỷ lệ (%)", fontsize=11, fontweight="bold")
+        ax.set_xticks(x)
+        ax.set_xticklabels(names, rotation=16, ha="right", fontsize=10)
+        ax.set_ylim(max(0.0, min(accs + f1s + stresses) - 12.0), 106.5)
+        _style_ax(ax, "y")
+        ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.17), ncol=2, frameon=False, fontsize=9.5)
+        plt.tight_layout()
+        p1 = charts_dir / "01_so_sanh_do_chinh_xac.png"
+        fig.savefig(p1, dpi=300, bbox_inches="tight", facecolor="white")
+        plt.close(fig)
+        saved.append(p1)
+
+        # 2. Pareto Frontier: Latency P95 (ms) vs Test Accuracy (%) (bubble size = TFLite KB)
+        p95s = [float(r["latencyMs"].get("p95Ms", r["latencyMs"].get("p50Ms", 1.0))) for r in leaderboard_summary]
+        kbs = [float(r["tfliteKB"]) for r in leaderboard_summary]
+        bubble_sizes = [max(160.0, min(1400.0, kb * 0.28)) for kb in kbs]
+        passed_flags = [bool(r.get("constraints", {}).get("allPassed", False)) for r in leaderboard_summary]
+        colors_gate = ["#16A34A" if ok else "#DC2626" for ok in passed_flags]
+
+        fig, ax = plt.subplots(figsize=(12.2, 6.8))
+        ax.scatter(p95s, accs, s=bubble_sizes, c=colors_gate, alpha=0.82, edgecolors="#0F172A", linewidth=1.4, zorder=3)
+
+        min_x, max_x = min(p95s), max(p95s)
+        span_x = max(0.35, max_x - min_x)
+        x_lo = max(0.0, min_x - 0.18 * span_x)
+        label_col_x = max_x + 0.18 * span_x
+        x_hi = max_x + 0.85 * span_x
+
+        min_y, max_y = min(accs), max(accs)
+        span_y = max(2.5, max_y - min_y)
+        y_lo = max(0.0, min_y - 0.35 * span_y)
+        y_hi = min(101.5, max_y + 0.35 * span_y)
+
+        # Place callout cards in a dedicated, evenly-spaced right-side column sorted by Accuracy (guarantees zero overlap)
+        order_by_acc = sorted(range(len(names)), key=lambda i: (-accs[i], p95s[i]))
+        slot_ys = np.linspace(y_hi - 0.10 * (y_hi - y_lo), y_lo + 0.14 * (y_hi - y_lo), len(names))
+        for slot_i, idx_m in enumerate(order_by_acc):
+            is_best = names_raw[idx_m] == selected_backbone
+            tag = " [CHỌN]" if is_best else ""
+            ax.annotate(
+                f"{names[idx_m]}{tag}  ({accs[idx_m]:.2f}% | {p95s[idx_m]:.2f} ms | {kbs[idx_m]:.0f} KB)",
+                xy=(p95s[idx_m], accs[idx_m]),
+                xytext=(label_col_x, float(slot_ys[slot_i])),
+                va="center",
+                ha="left",
+                fontsize=9.0,
+                fontweight="bold" if is_best else "normal",
+                color="#0F172A",
+                bbox=dict(
+                    boxstyle="round,pad=0.35",
+                    fc="#EFF6FF" if is_best else "white",
+                    ec="#2563EB" if is_best else "#CBD5E1",
+                    lw=1.3 if is_best else 0.9,
+                    alpha=0.96,
+                ),
+                arrowprops=dict(arrowstyle="-", color="#64748B", lw=1.0, connectionstyle="arc3,rad=0.05"),
+                zorder=4,
+            )
+        ax.scatter([], [], s=180, c="#16A34A", edgecolors="#0F172A", label="Đạt đủ 6/6 ràng buộc di động (cỡ bóng = dung lượng KB)")
+        ax.scatter([], [], s=180, c="#DC2626", edgecolors="#0F172A", label="Chưa đạt ràng buộc di động")
+        ax.set_title(
+            f"Cân bằng Tốc độ xử lý (P95 ms) và Độ chính xác ({stage_label})",
+            fontsize=13.5,
+            fontweight="bold",
+            pad=16,
+            color="#0F172A",
+        )
+        ax.set_xlabel("Độ trễ P95 trên CPU TFLite (ms) — càng thấp càng mượt (ràng buộc ≤ 15 ms)", fontsize=10.8, fontweight="bold")
+        ax.set_ylabel("Độ chính xác tập kiểm thử (%)", fontsize=11, fontweight="bold")
+        ax.set_xlim(x_lo, x_hi)
+        ax.set_ylim(y_lo, y_hi)
+        _style_ax(ax, "both")
+        ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.14), ncol=2, frameon=False, fontsize=9.5)
+        plt.tight_layout()
+        p2 = charts_dir / "02_pareto_toc_do_chinh_xac.png"
+        fig.savefig(p2, dpi=300, bbox_inches="tight", facecolor="white")
+        plt.close(fig)
+        saved.append(p2)
+
+        # 3. Safety & Operating Point at 0.80 Threshold
+        precs = [float(r["operatingPoint"]["acceptedWordPrecision"]) * 100.0 for r in leaderboard_summary]
+        accepts = [float(r["operatingPoint"]["wordAcceptRate"]) * 100.0 for r in leaderboard_summary]
+        fprs = [float(r["operatingPoint"]["noneFalsePositiveRate"]) * 100.0 for r in leaderboard_summary]
+
+        fig, ax = plt.subplots(figsize=(12.5, 6.8))
+        w = 0.25
+        b1 = ax.bar(x - w, precs, w, label="Độ chính xác khi khóa từ (Prec@0.80 ≥ 95%)", color="#0284C7", edgecolor="white")
+        b2 = ax.bar(x, accepts, w, label="Tỷ lệ chấp nhận từ thật (Accept@0.80)", color="#6366F1", edgecolor="white")
+        b3 = ax.bar(x + w, fprs, w, label="Tỷ lệ báo giả khi nghỉ/nền (none FPR ≤ 10%)", color="#DC2626", edgecolor="white")
+        ax.axhline(95.0, color="#0284C7", linestyle=":", linewidth=1.3)
+        ax.axhline(10.0, color="#DC2626", linestyle=":", linewidth=1.3)
+        for bars in (b1, b2, b3):
+            for bar in bars:
+                h = bar.get_height()
+                ax.text(
+                    bar.get_x() + bar.get_width() / 2.0,
+                    h + 0.9,
+                    f"{h:.1f}%",
+                    ha="center",
+                    va="bottom",
+                    fontsize=8.2,
+                    fontweight="bold",
+                    color="#0F172A",
+                )
+        ax.set_title(
+            f"An toàn khóa từ ở ngưỡng ứng dụng (0.80) và Chống báo giả ({stage_label})",
+            fontsize=13.5,
+            fontweight="bold",
+            pad=16,
+            color="#0F172A",
+        )
+        ax.set_ylabel("Tỷ lệ (%)", fontsize=11, fontweight="bold")
+        ax.set_xticks(x)
+        ax.set_xticklabels(names, rotation=16, ha="right", fontsize=10)
+        ax.set_ylim(0.0, 109.0)
+        _style_ax(ax, "y")
+        ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.17), ncol=2, frameon=False, fontsize=9.5)
+        plt.tight_layout()
+        p3 = charts_dir / "03_an_toan_khoa_tu_bao_gia.png"
+        fig.savefig(p3, dpi=300, bbox_inches="tight", facecolor="white")
+        plt.close(fig)
+        saved.append(p3)
+
+        # 4. Multi-factor 100-Point Score Breakdown + Deployment Gate
+        s_acc = np.array([float(r.get("scoreBreakdown", {}).get("accuracyBalance", 0.0)) * 100 for r in leaderboard_summary])
+        s_prac = np.array([float(r.get("scoreBreakdown", {}).get("practicalThreshold", 0.0)) * 100 for r in leaderboard_summary])
+        s_safe = np.array([float(r.get("scoreBreakdown", {}).get("safetyCalibration", 0.0)) * 100 for r in leaderboard_summary])
+        s_spd = np.array([float(r.get("scoreBreakdown", {}).get("speedEfficiency", 0.0)) * 100 for r in leaderboard_summary])
+        s_rob = np.array([float(r.get("scoreBreakdown", {}).get("robustness", 0.0)) * 100 for r in leaderboard_summary])
+
+        fig, ax = plt.subplots(figsize=(12.5, 6.4))
+        rev_names = names[::-1]
+        y_pos = np.arange(len(rev_names))
+        ax.barh(y_pos, s_acc[::-1], height=0.58, label="Chính xác & Đồng đều (30đ)", color="#2563EB")
+        ax.barh(y_pos, s_prac[::-1], left=s_acc[::-1], height=0.58, label="Mượt ở ngưỡng 0.80 (25đ)", color="#0EA5E9")
+        ax.barh(y_pos, s_safe[::-1], left=(s_acc + s_prac)[::-1], height=0.58, label="Chống báo giả & ECE (20đ)", color="#16A34A")
+        ax.barh(y_pos, s_spd[::-1], left=(s_acc + s_prac + s_safe)[::-1], height=0.58, label="Tốc độ & Dung lượng (15đ)", color="#7C3AED")
+        ax.barh(y_pos, s_rob[::-1], left=(s_acc + s_prac + s_safe + s_spd)[::-1], height=0.58, label="Độ bền Stress-Test (10đ)", color="#F59E0B")
+        totals = (s_acc + s_prac + s_safe + s_spd + s_rob)[::-1]
+        rev_rows = list(leaderboard_summary)[::-1]
+        for i_bar, tot in enumerate(totals):
+            ok = bool(rev_rows[i_bar].get("constraints", {}).get("allPassed", False))
+            tag = "ĐẠT 6/6" if ok else "CHƯA ĐẠT"
+            color_tag = "#15803D" if ok else "#B91C1C"
+            ax.text(tot + 1.0, i_bar, f"{tot:.2f}/100  [{tag}]", va="center", fontsize=9.5, fontweight="bold", color=color_tag)
+        ax.set_yticks(y_pos)
+        ax.set_yticklabels(rev_names, fontsize=10.5, fontweight="bold")
+        ax.set_xlim(0.0, 118.0)
+        ax.set_xlabel("Điểm tổng hợp đa tiêu chí (thang 100 điểm)", fontsize=11, fontweight="bold")
+        ax.set_title(
+            f"Xếp hạng tổng hợp 5 tiêu chí và Kiểm định triển khai di động ({stage_label})",
+            fontsize=13.5,
+            fontweight="bold",
+            pad=16,
+            color="#0F172A",
+        )
+        _style_ax(ax, "x")
+        ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.15), ncol=3, frameon=False, fontsize=9.2)
+        plt.tight_layout()
+        p4 = charts_dir / "04_xep_hang_diem_tong_hop.png"
+        fig.savefig(p4, dpi=300, bbox_inches="tight", facecolor="white")
+        plt.close(fig)
+        saved.append(p4)
+
+    # 5. Training Convergence Curve (Loss & Accuracy)
+    if history and history.get("loss"):
+        ep_len = len(history["loss"])
+        ep_axis = np.arange(1, ep_len + 1)
+        fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.5, 5.4))
+        ax1.plot(ep_axis, history.get("loss", []), label="Mất mát huấn luyện (Train Loss)", linewidth=2.2, color="#2563EB")
+        if history.get("val_loss"):
+            ax1.plot(ep_axis, history["val_loss"], label="Mất mát kiểm định (Val Loss)", linewidth=2.2, color="#DC2626")
+        ax1.set_title("Hàm mất mát (Loss) theo Epoch", fontsize=12, fontweight="bold")
+        ax1.set_xlabel("Epoch", fontsize=10.5)
+        ax1.set_ylabel("Loss", fontsize=10.5)
+        _style_ax(ax1, "both")
+        ax1.legend(frameon=False, fontsize=9.5)
+
+        ax2.plot(ep_axis, [v * 100.0 for v in history.get("accuracy", [])], label="Train Accuracy (%)", linewidth=2.2, color="#2563EB")
+        if history.get("val_accuracy"):
+            ax2.plot(ep_axis, [v * 100.0 for v in history["val_accuracy"]], label="Val Accuracy (%)", linewidth=2.2, color="#16A34A")
+        ax2.axhline(90.0, color="#F59E0B", linestyle="--", linewidth=1.2, label="Mốc 90%")
+        ax2.set_title("Độ chính xác (Accuracy) theo Epoch", fontsize=12, fontweight="bold")
+        ax2.set_xlabel("Epoch", fontsize=10.5)
+        ax2.set_ylabel("Độ chính xác (%)", fontsize=10.5)
+        ax2.set_ylim(0.0, 103.0)
+        _style_ax(ax2, "both")
+        ax2.legend(frameon=False, fontsize=9.5)
+
+        fig.suptitle(
+            f"Quá trình hội tụ huấn luyện mô hình {_backbone_pretty(selected_backbone)} ({stage_label})",
+            fontsize=13.5,
+            fontweight="bold",
+            y=1.02,
+            color="#0F172A",
+        )
+        plt.tight_layout()
+        p5 = charts_dir / "05_duong_cong_huan_luyen.png"
+        fig.savefig(p5, dpi=300, bbox_inches="tight", facecolor="white")
+        plt.close(fig)
+        saved.append(p5)
+
+    # 6. Reliability Calibration Diagram
+    if y_true is not None and probs is not None and len(y_true) > 0:
+        top1_p = np.max(probs, axis=-1)
+        top1_pred = np.argmax(probs, axis=-1)
+        correct = (top1_pred == y_true).astype(np.float64)
+        bin_confs, bin_accs, bin_cnts = [], [], []
+        for b in range(10):
+            lo, hi = b * 0.1, (b + 1) * 0.1
+            mask = (top1_p >= lo) & (top1_p <= hi if b == 9 else top1_p < hi)
+            if np.any(mask):
+                bin_confs.append(float(np.mean(top1_p[mask])) * 100.0)
+                bin_accs.append(float(np.mean(correct[mask])) * 100.0)
+                bin_cnts.append(int(np.sum(mask)))
+
+        fig, ax = plt.subplots(figsize=(9.5, 6.4))
+        ax.plot([0, 100], [0, 100], linestyle="--", color="#64748B", linewidth=1.6, label="Đường hiệu chuẩn lý tưởng")
+        if bin_confs:
+            ax.plot(bin_confs, bin_accs, marker="o", markersize=8, linewidth=2.4, color="#2563EB", label="Mô hình sau Temperature Scaling")
+            for cx, cy, cn in zip(bin_confs, bin_accs, bin_cnts):
+                if cn >= 5:
+                    ax.annotate(f"n={cn}", (cx, cy), textcoords="offset points", xytext=(0, 8), ha="center", fontsize=8.5, color="#1E293B")
+        ax.axvline(80.0, color="#DC2626", linestyle=":", linewidth=1.6, label="Ngưỡng khóa từ trên điện thoại (80%)")
+        ece_txt = f" | ECE = {ece_value:.4f}" if ece_value is not None else ""
+        ax.set_title(
+            f"Biểu đồ hiệu chuẩn độ tin cậy — {_backbone_pretty(selected_backbone)}{ece_txt}",
+            fontsize=13,
+            fontweight="bold",
+            pad=14,
+            color="#0F172A",
+        )
+        ax.set_xlabel("Độ tin cậy dự đoán trung bình (%)", fontsize=11, fontweight="bold")
+        ax.set_ylabel("Tỷ lệ nhận diện đúng thực tế (%)", fontsize=11, fontweight="bold")
+        ax.set_xlim(0.0, 104.0)
+        ax.set_ylim(0.0, 106.0)
+        _style_ax(ax, "both")
+        ax.legend(loc="lower right", frameon=True, facecolor="white", edgecolor="#CBD5E1", fontsize=9.5)
+        plt.tight_layout()
+        p6 = charts_dir / "06_do_tin_cay_hieu_chuan.png"
+        fig.savefig(p6, dpi=300, bbox_inches="tight", facecolor="white")
+        plt.close(fig)
+        saved.append(p6)
+
+    # 7. Lighting Breakdown
+    if lighting_stats:
+        label_map = {
+            "dark (<70)": "Ánh sáng yếu (<70)",
+            "normal (70-170)": "Ánh sáng tiêu chuẩn (70–170)",
+            "bright (>170)": "Ánh sáng mạnh (>170)",
+        }
+        l_keys = list(lighting_stats.keys())
+        l_names = [label_map.get(k, k) for k in l_keys]
+        l_accs = [float(lighting_stats[k]["accuracy"]) * 100.0 for k in l_keys]
+        l_cnts = [int(lighting_stats[k]["count"]) for k in l_keys]
+
+        fig, ax = plt.subplots(figsize=(9.8, 5.8))
+        bars = ax.bar(l_names, l_accs, width=0.52, color=["#334155", "#2563EB", "#F59E0B"][: len(l_names)], edgecolor="white")
+        ax.axhline(90.0, color="#16A34A", linestyle="--", linewidth=1.3, label="Mốc ổn định 90%")
+        for bar, acc_v, cnt_v in zip(bars, l_accs, l_cnts):
+            ax.text(
+                bar.get_x() + bar.get_width() / 2.0,
+                acc_v + 1.4,
+                f"{acc_v:.1f}%\n(n={cnt_v})",
+                ha="center",
+                va="bottom",
+                fontsize=10,
+                fontweight="bold",
+                color="#0F172A",
+            )
+        ax.set_ylim(0.0, 110.0)
+        ax.set_ylabel("Độ chính xác (%)", fontsize=11, fontweight="bold")
+        ax.set_title(
+            f"Độ ổn định nhận diện theo điều kiện ánh sáng ({stage_label})",
+            fontsize=13,
+            fontweight="bold",
+            pad=14,
+            color="#0F172A",
+        )
+        _style_ax(ax, "y")
+        ax.legend(loc="lower right", frameon=True, facecolor="white", edgecolor="#CBD5E1", fontsize=9.5)
+        plt.tight_layout()
+        p7 = charts_dir / "07_do_chinh_xac_anh_sang.png"
+        fig.savefig(p7, dpi=300, bbox_inches="tight", facecolor="white")
+        plt.close(fig)
+        saved.append(p7)
+
+    # 8. Per-word Distribution (adapts cleanly for 45 words OR 210+ words)
+    if per_word_rows:
+        word_rows = [r for r in per_word_rows if str(r.get("word")) != "none" and int(r.get("support", 0)) > 0]
+        if word_rows:
+            if len(word_rows) <= 55:
+                ordered = sorted(word_rows, key=lambda r: float(r["accuracy"]))
+                w_labels = [str(r["word"]) for r in ordered]
+                w_accs = [float(r["accuracy"]) * 100.0 for r in ordered]
+                w_colors = [
+                    "#16A34A" if a >= 95.0 else ("#2563EB" if a >= target_acc * 100.0 else ("#F59E0B" if a >= 85.0 else "#DC2626"))
+                    for a in w_accs
+                ]
+                fig_h = max(7.0, len(w_labels) * 0.28 + 2.0)
+                fig, ax = plt.subplots(figsize=(11.5, fig_h))
+                ax.barh(w_labels, w_accs, color=w_colors, height=0.72)
+                ax.axvline(target_acc * 100.0, color="#1E3A8A", linestyle="--", linewidth=1.3, label=f"Ngưỡng bật từ ({target_acc:.0%})")
+                ax.axvline(95.0, color="#16A34A", linestyle=":", linewidth=1.3, label="Mốc xuất sắc (95%)")
+                for idx_w, acc_v in enumerate(w_accs):
+                    ax.text(min(101.2, acc_v + 0.8), idx_w, f"{acc_v:.1f}%", va="center", fontsize=8.2, color="#0F172A")
+                ax.set_xlim(0.0, 108.0)
+                ax.set_xlabel("Độ chính xác từng từ (%)", fontsize=11, fontweight="bold")
+                ax.set_title(
+                    f"Độ chính xác chi tiết {len(w_labels)} từ ký hiệu Miền Nam ({_backbone_pretty(selected_backbone)})",
+                    fontsize=13,
+                    fontweight="bold",
+                    pad=14,
+                    color="#0F172A",
+                )
+                _style_ax(ax, "x")
+                ax.legend(loc="lower right", frameon=True, facecolor="white", edgecolor="#CBD5E1", fontsize=9.5)
+            else:
+                # 200+ words: Clean 2-panel summary (Accuracy Tier Distribution + Bottom 25 words to monitor)
+                acc_vals = [float(r["accuracy"]) * 100.0 for r in word_rows]
+                tier_names = ["Xuất sắc\n(≥ 95%)", "Đạt chuẩn\n(90% – 95%)", "Khá\n(85% – 90%)", "Cần cải thiện\n(< 85%)"]
+                tier_counts = [
+                    sum(1 for a in acc_vals if a >= 95.0),
+                    sum(1 for a in acc_vals if 90.0 <= a < 95.0),
+                    sum(1 for a in acc_vals if 85.0 <= a < 90.0),
+                    sum(1 for a in acc_vals if a < 85.0),
+                ]
+                tier_colors = ["#16A34A", "#2563EB", "#F59E0B", "#DC2626"]
+                bottom25 = sorted(word_rows, key=lambda r: float(r["accuracy"]))[:25]
+
+                fig, (ax_l, ax_r) = plt.subplots(1, 2, figsize=(15.5, 7.6), gridspec_kw={"width_ratios": [1.0, 1.35]})
+                bars = ax_l.bar(tier_names, tier_counts, color=tier_colors, width=0.58, edgecolor="white")
+                for bar, cnt_v in zip(bars, tier_counts):
+                    pct = cnt_v / max(len(word_rows), 1) * 100.0
+                    ax_l.text(
+                        bar.get_x() + bar.get_width() / 2.0,
+                        cnt_v + max(1.0, max(tier_counts) * 0.02),
+                        f"{cnt_v} từ\n({pct:.1f}%)",
+                        ha="center",
+                        va="bottom",
+                        fontsize=9.5,
+                        fontweight="bold",
+                    )
+                ax_l.set_ylim(0, max(tier_counts) * 1.22 + 2)
+                ax_l.set_ylabel("Số lượng từ", fontsize=11, fontweight="bold")
+                ax_l.set_title(f"Phân tầng chất lượng {len(word_rows)} từ ký hiệu", fontsize=12, fontweight="bold")
+                _style_ax(ax_l, "y")
+
+                b_labels = [str(r["word"]) for r in bottom25]
+                b_accs = [float(r["accuracy"]) * 100.0 for r in bottom25]
+                b_cols = ["#16A34A" if a >= 95.0 else ("#2563EB" if a >= target_acc * 100.0 else ("#F59E0B" if a >= 85.0 else "#DC2626")) for a in b_accs]
+                ax_r.barh(b_labels, b_accs, color=b_cols, height=0.72)
+                ax_r.axvline(target_acc * 100.0, color="#1E3A8A", linestyle="--", linewidth=1.2, label=f"Ngưỡng bật ({target_acc:.0%})")
+                for idx_b, acc_v in enumerate(b_accs):
+                    ax_r.text(min(101.2, acc_v + 0.8), idx_b, f"{acc_v:.1f}%", va="center", fontsize=8.3)
+                ax_r.set_xlim(0.0, 109.0)
+                ax_r.set_xlabel("Độ chính xác (%)", fontsize=10.5, fontweight="bold")
+                ax_r.set_title("25 từ có độ chính xác thấp nhất (ưu tiên theo dõi)", fontsize=12, fontweight="bold")
+                _style_ax(ax_r, "x")
+                ax_r.legend(loc="lower right", frameon=True, facecolor="white", edgecolor="#CBD5E1", fontsize=9)
+                fig.suptitle(
+                    f"Phân tích độ chính xác từng từ — {_backbone_pretty(selected_backbone)} ({stage_label})",
+                    fontsize=13.5,
+                    fontweight="bold",
+                    y=1.01,
+                    color="#0F172A",
+                )
+
+            plt.tight_layout()
+            p8 = charts_dir / "08_phan_bo_tung_tu.png"
+            fig.savefig(p8, dpi=300, bbox_inches="tight", facecolor="white")
+            plt.close(fig)
+            saved.append(p8)
+
+    return saved
+
+
 def _stratified_holdout(
     y: np.ndarray,
     indices: np.ndarray,
@@ -843,21 +1305,60 @@ def _compute_balanced_class_weights(
     num_classes: int,
     active_idx: Sequence[int],
     none_idx: int = 0,
+    none_weight: float = 1.55,
 ) -> Dict[int, float]:
-    """Use smooth sqrt inverse-frequency weights with >=1.25 floor on `none` to stop rare-word spam."""
+    """Balance rare signs against median sign count so large `none` pools never starve `none` weight."""
     counts = {idx: int(np.sum(y_train == idx)) for idx in active_idx}
-    max_cnt = max(counts.values()) if counts else 1
+    sign_counts = [c for idx, c in counts.items() if idx != none_idx and c > 0]
+    ref_cnt = float(np.median(sign_counts)) if sign_counts else float(max(counts.values(), default=1))
     weights: Dict[int, float] = {}
     for idx in range(num_classes):
         if idx not in counts:
             weights[idx] = 0.0
             continue
-        raw = float(np.sqrt(float(max_cnt) / float(max(counts[idx], 1))))
-        w = min(3.0, max(1.0, raw))
         if idx == none_idx:
-            w = max(1.25, w)
+            weights[idx] = round(max(1.25, float(none_weight)), 4)
+            continue
+        raw = float(np.sqrt(ref_cnt / float(max(counts[idx], 1))))
+        w = min(2.4, max(0.85, raw))
         weights[idx] = round(w, 4)
     return weights
+
+
+def _apply_temporal_mixup(
+    X_train: np.ndarray,
+    y_train_oh: np.ndarray,
+    sample_weight: np.ndarray,
+    y_train_int: np.ndarray,
+    none_idx: int,
+    mixup_ratio: float,
+    seed: int,
+) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Append light temporal Mixup pairs across sign clips to boost generalization on 100+ classes."""
+    if mixup_ratio <= 0.0:
+        return X_train, y_train_oh, sample_weight
+    sign_indices = np.flatnonzero(y_train_int != none_idx)
+    if len(sign_indices) < 4:
+        return X_train, y_train_oh, sample_weight
+
+    n_mix = max(1, int(round(len(sign_indices) * float(mixup_ratio))))
+    rng = np.random.default_rng(seed + 2026)
+    idx_a = rng.choice(sign_indices, size=n_mix, replace=True)
+    idx_b = rng.choice(sign_indices, size=n_mix, replace=True)
+    lam = rng.beta(0.3, 0.3, size=(n_mix, 1)).astype(np.float32)
+    lam = np.maximum(lam, 1.0 - lam)  # keep dominant sign >= 0.5 for crisp boundaries
+
+    X_mix = (lam[:, :, None] * X_train[idx_a] + (1.0 - lam[:, :, None]) * X_train[idx_b]).astype(np.float32)
+    # Preserve binary validity flags from the dominant clip
+    X_mix[:, :, 258:262] = X_train[idx_a, :, 258:262]
+    y_mix = (lam * y_train_oh[idx_a] + (1.0 - lam) * y_train_oh[idx_b]).astype(np.float32)
+    w_mix = (lam[:, 0] * sample_weight[idx_a] + (1.0 - lam[:, 0]) * sample_weight[idx_b]).astype(np.float32)
+
+    return (
+        np.concatenate([X_train, X_mix], axis=0),
+        np.concatenate([y_train_oh, y_mix], axis=0),
+        np.concatenate([sample_weight, w_mix], axis=0),
+    )
 
 
 def _train_single_backbone(
@@ -877,6 +1378,7 @@ def _train_single_backbone(
     seed: int,
     X_gold_src: np.ndarray | None = None,
     X_stress_test: np.ndarray | None = None,
+    mixup_ratio: float = 0.0,
     verbose: int = 2,
 ) -> Dict[str, Any]:
     import tensorflow as tf
@@ -886,17 +1388,29 @@ def _train_single_backbone(
     t0 = time.perf_counter()
 
     none_idx = labels.index("none") if "none" in labels else 0
+    tuning = cfg.get("trainingTuning", {}) if isinstance(cfg, dict) else {}
+    none_weight = float(tuning.get("noneClassWeight", 1.55))
     class_weight = _compute_balanced_class_weights(
         y_train=y_train,
         num_classes=len(labels),
         active_idx=active_idx,
         none_idx=none_idx,
+        none_weight=none_weight,
     )
 
     num_classes = len(labels)
     y_train_oh = tf.keras.utils.to_categorical(y_train, num_classes=num_classes)
     y_val_oh = tf.keras.utils.to_categorical(y_val, num_classes=num_classes)
     sample_weight = np.array([class_weight[int(yi)] for yi in y_train], dtype=np.float32)
+    X_fit, y_fit_oh, sample_weight = _apply_temporal_mixup(
+        X_train=X_train,
+        y_train_oh=y_train_oh,
+        sample_weight=sample_weight,
+        y_train_int=y_train,
+        none_idx=none_idx,
+        mixup_ratio=mixup_ratio,
+        seed=seed,
+    )
 
     model = build_vsl_temporal_model(
         num_classes=num_classes,
@@ -926,35 +1440,51 @@ def _train_single_backbone(
         return min_lr + (base_lr - min_lr) * cosine
 
     class _AlwaysRestoreBestWeights(tf.keras.callbacks.Callback):
-        def __init__(self) -> None:
+        """Track both raw best checkpoint and EMA weights, restoring whichever lowers validation loss."""
+
+        def __init__(self, ema_decay: float = 0.99, warmup_epochs: int = 8) -> None:
             super().__init__()
+            self.ema_decay = float(ema_decay)
+            self.warmup_epochs = int(warmup_epochs)
             self.best_loss = float("inf")
             self.best_weights: list[np.ndarray] | None = None
+            self.ema_weights: list[np.ndarray] | None = None
 
         def on_epoch_end(self, epoch: int, logs: Dict[str, Any] | None = None) -> None:
+            cur_weights = [w.copy() for w in self.model.get_weights()]
+            if epoch >= self.warmup_epochs:
+                if self.ema_weights is None:
+                    self.ema_weights = [w.copy() for w in cur_weights]
+                else:
+                    d = self.ema_decay
+                    self.ema_weights = [
+                        (d * ew + (1.0 - d) * cw).astype(cw.dtype) if np.issubdtype(cw.dtype, np.floating) else cw
+                        for ew, cw in zip(self.ema_weights, cur_weights)
+                    ]
             val_loss = float((logs or {}).get("val_loss", float("inf")))
             if np.isfinite(val_loss) and val_loss < self.best_loss:
                 self.best_loss = val_loss
-                self.best_weights = [w.copy() for w in self.model.get_weights()]
+                self.best_weights = cur_weights
 
         def on_train_end(self, logs: Dict[str, Any] | None = None) -> None:
             if self.best_weights is not None:
                 self.model.set_weights(self.best_weights)
 
+    best_cb = _AlwaysRestoreBestWeights(ema_decay=0.985, warmup_epochs=min(8, max(2, epochs // 8)))
     callbacks = [
         tf.keras.callbacks.ModelCheckpoint(
             filepath=str(best_keras), monitor="val_loss", mode="min", save_best_only=True
         ),
         tf.keras.callbacks.LearningRateScheduler(_cosine_lr, verbose=0),
-        _AlwaysRestoreBestWeights(),
+        best_cb,
         tf.keras.callbacks.EarlyStopping(
             monitor="val_loss", mode="min", patience=18, restore_best_weights=True
         ),
     ]
 
     hist = model.fit(
-        X_train,
-        y_train_oh,
+        X_fit,
+        y_fit_oh,
         sample_weight=sample_weight,
         validation_data=(X_val, y_val_oh),
         epochs=epochs,
@@ -962,6 +1492,18 @@ def _train_single_backbone(
         callbacks=callbacks,
         verbose=verbose,
     )
+
+    # Compare best raw checkpoint vs EMA weights on Validation NLL and keep strictly better weights
+    if best_cb.ema_weights is not None and best_cb.best_weights is not None:
+        raw_eval = model.evaluate(X_val, y_val_oh, verbose=0)
+        raw_val_loss = float(raw_eval[0]) if isinstance(raw_eval, (list, tuple)) else float(raw_eval)
+        model.set_weights(best_cb.ema_weights)
+        ema_eval = model.evaluate(X_val, y_val_oh, verbose=0)
+        ema_val_loss = float(ema_eval[0]) if isinstance(ema_eval, (list, tuple)) else float(ema_eval)
+        if not (np.isfinite(ema_val_loss) and ema_val_loss < raw_val_loss):
+            model.set_weights(best_cb.best_weights)
+        else:
+            model.save(str(best_keras))
 
     val_raw_logits = compute_masked_active_logits(model.predict(X_val, verbose=0), active_idx)
     active_mask = np.isin(np.arange(len(labels)), active_idx)
@@ -1091,12 +1633,14 @@ def main() -> None:
     parser.add_argument("--dataset", required=True, help="Path to extracted .npz file")
     parser.add_argument("--stage", default="stage2", help="Stage key inside config['stages'] (e.g. stage1, stage2, stage3_55)")
     parser.add_argument("--out-dir", default=str(REPO_ROOT / "ml/artifacts/hcm_v1"))
-    parser.add_argument("--backbone", choices=list(SUPPORTED_BACKBONES), default="conformer")
+    parser.add_argument("--backbone", choices=list(ALL_BACKBONES), default="conformer")
+    parser.add_argument("--backbones", default="", help="Optional comma-separated subset of backbones to compare (e.g. squeezeformer,conformer,mstcn_transformer,part_fusion_net,tcn_bigru,tcn_only)")
     parser.add_argument("--compare-backbones", action="store_true")
     parser.add_argument("--k-folds", type=int, default=0, help="If >=3, run signer GroupKFold CV for Mean+/-Std.")
     parser.add_argument("--epochs", type=int, default=80)
     parser.add_argument("--batch-size", type=int, default=32)
     parser.add_argument("--augment-factor", type=int, default=4)
+    parser.add_argument("--mixup-ratio", type=float, default=0.0, help="Optional temporal Mixup ratio (e.g. 0.25 for 100+ words)")
     parser.add_argument("--hard-none-count", type=int, default=160, help="Synthesized idle/transition `none` clips added to Train only.")
     parser.add_argument("--seed", type=int, default=42)
     args = parser.parse_args()
@@ -1108,6 +1652,8 @@ def main() -> None:
 
     data = np.load(args.dataset, allow_pickle=False)
     X_all = np.asarray(data["X"], dtype=np.float32)
+    cfg["features"] = int(X_all.shape[2])
+    cfg["steps"] = int(X_all.shape[1])
     y_all = np.asarray(data["y"], dtype=np.int64)
     signers_all = np.asarray(data["signer_ids"], dtype=str)
     clip_ids_all = np.asarray(data["clip_ids"], dtype=str) if "clip_ids" in data else None
@@ -1181,7 +1727,15 @@ def main() -> None:
 
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    backbones_to_run = list(SUPPORTED_BACKBONES) if args.compare_backbones else [args.backbone]
+    if args.backbones.strip():
+        backbones_to_run = [b.strip() for b in args.backbones.split(",") if b.strip()]
+        for b in backbones_to_run:
+            if b not in ALL_BACKBONES:
+                raise SystemExit(f"Unsupported backbone in --backbones: '{b}', choose from {ALL_BACKBONES}")
+    elif args.compare_backbones:
+        backbones_to_run = list(SUPPORTED_BACKBONES)
+    else:
+        backbones_to_run = [args.backbone]
 
     golden_pool = min(max(24, len(X_test)), len(X_test) + len(X_val))
     X_gold_src = np.concatenate([X_test, X_val], axis=0)[:golden_pool]
@@ -1208,6 +1762,7 @@ def main() -> None:
                 seed=args.seed,
                 X_gold_src=X_gold_src,
                 X_stress_test=X_stress_test,
+                mixup_ratio=float(args.mixup_ratio),
             )
         )
 
@@ -1413,6 +1968,22 @@ def main() -> None:
         out_path=out_dir / "model_comparison.png",
         title=f"So sanh {len(leaderboard_summary)} kien truc HandTalk VSL-HCM ({args.stage}) - Chon: {best['backbone']}",
     )
+    word_count_lbl = len([w for w in trained_labels if w != "none"])
+    stage_pretty = f"{word_count_lbl} từ ký hiệu Miền Nam — {cfg['features']} đặc trưng"
+    individual_charts = export_individual_presentation_charts(
+        charts_dir=out_dir / "charts",
+        leaderboard_summary=leaderboard_summary,
+        selected_backbone=str(best["backbone"]),
+        stage_label=stage_pretty,
+        history=best["history"],
+        per_word_rows=per_word_rows,
+        y_true=y_test,
+        probs=best["testProbs"],
+        lighting_stats=lighting_stats,
+        target_acc=target_acc,
+        ece_value=float(best["operatingPoint"].get("expectedCalibrationError", 0.0)),
+    )
+    print(f"Da xuat {len(individual_charts)} bieu do rieng (300 DPI) tai: {out_dir / 'charts'}")
 
     gold_logits = np.asarray(best["goldLogits"], dtype=np.float32)
     np.savez_compressed(out_dir / "golden_candidates.npz", frames=X_gold_src, logits=gold_logits)

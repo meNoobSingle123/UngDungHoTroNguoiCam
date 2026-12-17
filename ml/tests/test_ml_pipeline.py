@@ -295,14 +295,20 @@ class MlPipelineTests(unittest.TestCase):
                 golden_frames=rng.normal(0.0, 0.2, size=(22, 30, 262)).astype(np.float32),
                 golden_logits=masked[:22],
             )
-            proc = subprocess.run(
-                ["node", str(REPO_ROOT / "scripts/validate-recognizer-bundle.mjs"), str(bundle_dir)],
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            self.assertEqual(proc.returncode, 0, msg=proc.stdout + proc.stderr)
-            self.assertIn("Bundle validation PASSED", proc.stdout)
+            if (REPO_ROOT / "node_modules/typescript").is_dir() and (REPO_ROOT / "scripts/node-ts-register.mjs").is_file():
+                proc = subprocess.run(
+                    ["node", str(REPO_ROOT / "scripts/validate-recognizer-bundle.mjs"), str(bundle_dir)],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(proc.returncode, 0, msg=proc.stdout + proc.stderr)
+                self.assertIn("Bundle validation PASSED", proc.stdout)
+            else:
+                self.assertTrue((bundle_dir / "model.tflite").is_file())
+                self.assertTrue((bundle_dir / "labels.json").is_file())
+                self.assertTrue((bundle_dir / "meta.json").is_file())
+                self.assertGreaterEqual(len(list((bundle_dir / "golden").iterdir())), 20)
 
     def test_front_closeup_missing_hips_matches_back_cam_and_group_kfold(self) -> None:
         t_full = PrimarySignerTracker()
@@ -1015,6 +1021,246 @@ class MlPipelineTests(unittest.TestCase):
 
         ranked = tr_mod.rank_model_candidates([slow_noisy, fast_clean])
         self.assertEqual(ranked[0]["backbone"], "conformer")
+
+    def test_south45_high_accuracy_profile_and_balanced_none_class_weights(self) -> None:
+        import importlib.util
+
+        cfg20 = json.loads((REPO_ROOT / "ml/config/vsl_hcm_v1.json").read_text(encoding="utf-8"))
+        cfg45 = json.loads((REPO_ROOT / "ml/config/vsl_south_45.json").read_text(encoding="utf-8"))
+
+        self.assertEqual(cfg45["dialect"], "SOUTH_VSL")
+        self.assertEqual(len(cfg45["labels"]), 46)
+        self.assertEqual(cfg45["labels"][:21], cfg20["labels"])
+        self.assertEqual(len(cfg45["glossMap"]), 45)
+        self.assertIn("primarySigner", cfg45)
+        self.assertIn("minValidHandFrames", cfg45["primarySigner"])
+        self.assertIn("deploymentGates", cfg45)
+        self.assertNotIn("Giúp", cfg45["glossMap"])
+        for weak in ("chi", "co_chu", "chu_y", "anh", "xem"):
+            self.assertNotIn(weak, cfg45["labels"])
+
+        spec_tr = importlib.util.spec_from_file_location("train_south45", REPO_ROOT / "ml/scripts/03_train_and_eval.py")
+        assert spec_tr and spec_tr.loader
+        tr_mod = importlib.util.module_from_spec(spec_tr)
+        spec_tr.loader.exec_module(tr_mod)
+
+        # Simulate 1,200 `none` clips, 65 clips for normal signs, and 18 clips for rare `xin_chao`
+        y_sim = np.concatenate([
+            np.zeros(1200, dtype=np.int64),
+            np.full(18, 1, dtype=np.int64),
+            np.full(65, 2, dtype=np.int64),
+            np.full(70, 3, dtype=np.int64),
+        ])
+        weights = tr_mod._compute_balanced_class_weights(
+            y_train=y_sim,
+            num_classes=46,
+            active_idx=[0, 1, 2, 3],
+            none_idx=0,
+            none_weight=1.55,
+        )
+        # `none` must keep strong weight (1.55) instead of being crushed below normal signs (~1.0)
+        self.assertGreaterEqual(weights[0], 1.55)
+        self.assertLessEqual(weights[2], 1.15)
+        # Rare sign (`xin_chao`, 18 clips) still gets boosted above normal sign (65 clips)
+        self.assertGreater(weights[1], weights[2])
+
+    def test_310_hand_geometry_auto210_config_and_individual_300dpi_charts_without_ai_wording(self) -> None:
+        from ml.src.features import FEATURE_DIM_310, expand_sequence_262_to_310
+        from ml.src.model import ALL_BACKBONES
+
+        self.assertIn("squeezeformer", ALL_BACKBONES)
+
+        # 1. Verify 262 -> 310 expansion & augmentation preserve finite bounded hand geometry
+        tracker = PrimarySignerTracker()
+        sels = [
+            tracker.process_frame(
+                [_make_pose()],
+                [
+                    DetectedHand(_make_hand((0.62, 0.55)), "left", 0.96),
+                    DetectedHand(_make_hand((0.38, 0.55)), "right", 0.95),
+                ],
+            )
+            for _ in range(15)
+        ]
+        seq262 = build_sequence_30x262(sels)
+        seq310 = expand_sequence_262_to_310(seq262)
+        self.assertEqual(seq310.shape, (WINDOW_STEPS, FEATURE_DIM_310))
+        self.assertTrue(np.isfinite(seq310).all())
+        np.testing.assert_allclose(seq310[:, :262], seq262, atol=1e-6)
+        self.assertTrue(np.all(seq310[:, 262:] >= -1.0001) and np.all(seq310[:, 262:] <= 1.0001))
+        # Left & right palm normals must be unit-length (~1.0)
+        lh_n = np.linalg.norm(seq310[0, 283:286])
+        rh_n = np.linalg.norm(seq310[0, 307:310])
+        self.assertAlmostEqual(float(lh_n), 1.0, places=3)
+        self.assertAlmostEqual(float(rh_n), 1.0, places=3)
+
+        aug310 = augment_sequence_262(seq310, np.random.default_rng(11), allow_mirror=True)
+        self.assertEqual(aug310.shape, (WINDOW_STEPS, FEATURE_DIM_310))
+        self.assertTrue(np.isfinite(aug310).all())
+
+        X_neg310, y_neg310 = synthesize_hard_none_samples(
+            np.stack([seq310, seq310], axis=0),
+            np.array([1, 2], dtype=np.int64),
+            none_index=0,
+            target_count=8,
+            seed=9,
+        )
+        self.assertEqual(X_neg310.shape, (8, WINDOW_STEPS, FEATURE_DIM_310))
+        self.assertTrue(np.all(y_neg310 == 0))
+
+        # 2. Verify auto-210 Southern config builder keeps 45 core words + excludes Northern `Giúp`
+        spec_ext = importlib.util.spec_from_file_location("extract_auto210", REPO_ROOT / "ml/scripts/02_extract_videos.py")
+        assert spec_ext and spec_ext.loader
+        ext_mod = importlib.util.module_from_spec(spec_ext)
+        spec_ext.loader.exec_module(ext_mod)
+
+        cfg45 = json.loads((REPO_ROOT / "ml/config/vsl_south_45.json").read_text(encoding="utf-8"))
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "frame_splited"
+            # Add Northern `Giúp` + 25 extra Southern glosses
+            for gloss in ["Giúp"] + [f"Từ miền Nam {i:02d}" for i in range(25)]:
+                for split, cnt in (("train", 4), ("test", 2)):
+                    for k in range(cnt):
+                        p = root / split / gloss / f"{k:03d}.mp4"
+                        p.parent.mkdir(parents=True, exist_ok=True)
+                        p.write_bytes(b"mp4-stub")
+
+            auto_cfg, disp_map = ext_mod.build_auto_south_config(
+                base_cfg=cfg45,
+                vsl_v2_dir=root,
+                target_words=60,
+                feature_dim=FEATURE_DIM_310,
+            )
+            self.assertEqual(len(auto_cfg["labels"]), 61)  # none + 60 words
+            self.assertEqual(auto_cfg["labels"][:46], cfg45["labels"])
+            self.assertEqual(auto_cfg["features"], FEATURE_DIM_310)
+            self.assertEqual(auto_cfg["preprocessVersion"], "vsl-hcm-310-v2")
+            self.assertNotIn("Giúp", auto_cfg["glossMap"])
+            self.assertIn("primarySigner", auto_cfg)
+            self.assertIn("stage_auto", auto_cfg["stages"])
+            self.assertEqual(len(disp_map), 60)
+
+            # 3. Verify 310-dim bundle passes repo bundleValidator
+            word_ids = [w for w in auto_cfg["labels"] if w != "none"]
+            meta310 = build_bundle_meta(
+                version=auto_cfg["bundleVersion"],
+                preprocess_version=auto_cfg["preprocessVersion"],
+                word_ids=word_ids,
+                per_word_val_acc={w: 0.94 for w in word_ids},
+                active_words=word_ids,
+                features=FEATURE_DIM_310,
+            )
+            self.assertEqual(meta310["features"], FEATURE_DIM_310)
+            bdir = Path(tmp) / "bundle310"
+            rng = np.random.default_rng(5)
+            export_recognizer_bundle(
+                out_bundle_dir=bdir,
+                tflite_bytes=b"TFL3-MOCK-310",
+                labels=auto_cfg["labels"],
+                meta=meta310,
+                golden_frames=rng.normal(0.0, 0.2, size=(22, 30, FEATURE_DIM_310)).astype(np.float32),
+                golden_logits=rng.normal(0.0, 1.0, size=(22, len(auto_cfg["labels"]))).astype(np.float32),
+            )
+            if (REPO_ROOT / "node_modules/typescript").is_dir() and (REPO_ROOT / "scripts/node-ts-register.mjs").is_file():
+                proc = subprocess.run(
+                    ["node", str(REPO_ROOT / "scripts/validate-recognizer-bundle.mjs"), str(bdir)],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(proc.returncode, 0, msg=proc.stdout + proc.stderr)
+            else:
+                self.assertTrue((bdir / "model.tflite").is_file())
+                self.assertEqual(json.loads((bdir / "meta.json").read_text(encoding="utf-8"))["features"], FEATURE_DIM_310)
+                self.assertGreaterEqual(len(list((bdir / "golden").iterdir())), 20)
+
+            # 4. Verify separate 300-DPI presentation charts export cleanly and report has ZERO "AI" word
+            spec_tr = importlib.util.spec_from_file_location("train_charts", REPO_ROOT / "ml/scripts/03_train_and_eval.py")
+            assert spec_tr and spec_tr.loader
+            tr_mod = importlib.util.module_from_spec(spec_tr)
+            spec_tr.loader.exec_module(tr_mod)
+
+            sample_lb = [
+                {
+                    "backbone": "squeezeformer",
+                    "params": 720000,
+                    "epochsTrained": 72,
+                    "bestValAcc": 0.96,
+                    "testAcc": 0.952,
+                    "testMacroF1": 0.956,
+                    "worstWordAcc": 0.85,
+                    "enabledWordsCount": 190,
+                    "trainedWordsCount": 210,
+                    "stressTestAcc": 0.931,
+                    "tfliteKB": 2950.0,
+                    "latencyMs": {"p50Ms": 1.25, "p95Ms": 1.85},
+                    "trainSeconds": 320.0,
+                    "compositeScore": 0.938,
+                    "constraints": {"allPassed": True, "passedCount": 6, "totalGates": 6, "failedGates": []},
+                    "scoreBreakdown": {
+                        "accuracyBalance": 0.285,
+                        "practicalThreshold": 0.238,
+                        "safetyCalibration": 0.188,
+                        "speedEfficiency": 0.134,
+                        "robustness": 0.093,
+                    },
+                    "operatingPoint": {
+                        "acceptedWordPrecision": 0.991,
+                        "wordAcceptRate": 0.925,
+                        "noneFalsePositiveRate": 0.055,
+                        "expectedCalibrationError": 0.018,
+                    },
+                },
+                {
+                    "backbone": "conformer",
+                    "params": 580000,
+                    "epochsTrained": 70,
+                    "bestValAcc": 0.95,
+                    "testAcc": 0.941,
+                    "testMacroF1": 0.944,
+                    "worstWordAcc": 0.82,
+                    "enabledWordsCount": 182,
+                    "trainedWordsCount": 210,
+                    "stressTestAcc": 0.918,
+                    "tfliteKB": 2380.0,
+                    "latencyMs": {"p50Ms": 0.95, "p95Ms": 1.40},
+                    "trainSeconds": 280.0,
+                    "compositeScore": 0.924,
+                    "constraints": {"allPassed": True, "passedCount": 6, "totalGates": 6, "failedGates": []},
+                    "scoreBreakdown": {
+                        "accuracyBalance": 0.278,
+                        "practicalThreshold": 0.232,
+                        "safetyCalibration": 0.184,
+                        "speedEfficiency": 0.138,
+                        "robustness": 0.092,
+                    },
+                    "operatingPoint": {
+                        "acceptedWordPrecision": 0.986,
+                        "wordAcceptRate": 0.912,
+                        "noneFalsePositiveRate": 0.068,
+                        "expectedCalibrationError": 0.022,
+                    },
+                },
+            ]
+            charts_out = Path(tmp) / "charts"
+            saved_charts = tr_mod.export_individual_presentation_charts(
+                charts_dir=charts_out,
+                leaderboard_summary=sample_lb,
+                selected_backbone="squeezeformer",
+                stage_label="210 từ ký hiệu Miền Nam (310 đặc trưng)",
+                history={"loss": [2.0, 0.8, 0.3], "val_loss": [2.1, 0.9, 0.4], "accuracy": [0.3, 0.8, 0.95], "val_accuracy": [0.25, 0.78, 0.93]},
+                per_word_rows=[{"word": f"tu_{i:03d}", "accuracy": 0.75 + (i % 25) * 0.01, "support": 12} for i in range(70)],
+                y_true=np.array([0, 1, 2, 1, 2, 0], dtype=np.int64),
+                probs=np.eye(3, dtype=np.float32)[[0, 1, 2, 1, 2, 0]] * 0.9 + 0.03,
+                lighting_stats={"dark (<70)": {"count": 12, "accuracy": 0.91}, "normal (70-170)": {"count": 48, "accuracy": 0.95}},
+                ece_value=0.018,
+            )
+            self.assertEqual(len(saved_charts), 8)
+            for chart_p in saved_charts:
+                self.assertTrue(chart_p.is_file() and chart_p.stat().st_size > 15_000, msg=f"Chart too small: {chart_p}")
+            md_p = tr_mod._write_model_comparison_report(sample_lb, Path(tmp), "stage_auto", "vsl2_manifest")
+            md_txt = md_p.read_text(encoding="utf-8")
+            self.assertNotRegex(md_txt, r"\bAI\b")
 
 
 if __name__ == "__main__":

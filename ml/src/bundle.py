@@ -8,7 +8,7 @@ from typing import Mapping, Sequence
 
 import numpy as np
 
-from .features import FEATURE_DIM, WINDOW_STEPS
+from .features import FEATURE_DIM, FEATURE_DIM_310, WINDOW_STEPS
 
 
 def build_bundle_meta(
@@ -23,6 +23,7 @@ def build_bundle_meta(
     margin: float = 0.20,
     min_hold_ms: int = 500,
     cooldown_ms: int = 700,
+    features: int = FEATURE_DIM,
 ) -> dict:
     """Build `meta.json` matching `packages/recognizer-plugin/src/bundleValidator.ts`."""
     active_set = set(active_words)
@@ -39,7 +40,7 @@ def build_bundle_meta(
         "preprocessVersion": preprocess_version,
         "windowMs": 1000,
         "steps": WINDOW_STEPS,
-        "features": FEATURE_DIM,
+        "features": int(features),
         "threshold": float(threshold),
         "margin": float(margin),
         "minHoldMs": int(min_hold_ms),
@@ -58,8 +59,10 @@ def write_golden_samples(
     """Write `golden/<sample_id>/{frames_in.npz, logits_expected.npy, logits_expected.json}`."""
     frames = np.asarray(frames_samples, dtype=np.float32)
     logits = np.asarray(logits_samples, dtype=np.float32)
-    if frames.ndim != 3 or frames.shape[1:] != (WINDOW_STEPS, FEATURE_DIM):
-        raise ValueError(f"Expected frames shape (N, {WINDOW_STEPS}, {FEATURE_DIM}), got {frames.shape}")
+    if frames.ndim != 3 or frames.shape[1] != WINDOW_STEPS or frames.shape[2] not in (FEATURE_DIM, FEATURE_DIM_310):
+        raise ValueError(
+            f"Expected frames shape (N, {WINDOW_STEPS}, {FEATURE_DIM}|{FEATURE_DIM_310}), got {frames.shape}"
+        )
     if logits.ndim != 2 or logits.shape[0] != frames.shape[0]:
         raise ValueError(f"Logits shape mismatch: {logits.shape} vs {frames.shape[0]} samples")
     if frames.shape[0] < min_golden_samples:

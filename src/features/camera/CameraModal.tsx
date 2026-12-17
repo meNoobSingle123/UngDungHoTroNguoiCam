@@ -14,6 +14,7 @@ import type { RecognizerEngine, RecognizerEvent, WordId } from '@sign/recognizer
 import { buildSentence } from '@sign/sentence-builder';
 import { getWordDisplayText } from '@sign/sign-ui';
 import { SignCameraScreen } from '@sign/sign-ui/camera-screen';
+import { composeVietnameseSentence } from './vslSentenceComposer.ts';
 import {
   hapticLight,
   hapticSuccess,
@@ -56,20 +57,7 @@ function renderDevPanel(engine: RecognizerEngine): React.ReactNode {
 }
 
 function composeNaturalText(words: readonly WordId[]): string | null {
-  if (words.length === 0) return null;
-  const built = buildSentence(words, 'none');
-  if (built) return built.text;
-
-  const joined = words
-    .map((w, idx) => {
-      const label = getWordDisplayText(w);
-      if (idx === 0) return label;
-      return label.charAt(0).toLowerCase() + label.slice(1);
-    })
-    .join(' ');
-  return joined.endsWith('.') || joined.endsWith('?') || joined.endsWith('!')
-    ? joined
-    : `${joined}.`;
+  return composeVietnameseSentence(words);
 }
 
 export interface CameraModalProps {

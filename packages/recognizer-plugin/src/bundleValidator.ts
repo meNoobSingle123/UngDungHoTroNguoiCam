@@ -36,6 +36,7 @@ export const EXPECTED_BUNDLE_SPEC = {
   windowMs: 1000,
   steps: 30,
   features: 262,
+  supportedFeatures: [262, 310] as const,
   minHoldMs: 500,
   cooldownMs: 700,
   minEnabledValAcc: 0.85,
@@ -107,8 +108,13 @@ export function validateBundleMetadata(
   if (m.steps !== EXPECTED_BUNDLE_SPEC.steps) {
     errors.push(`meta.steps must be ${EXPECTED_BUNDLE_SPEC.steps}, got ${String(m.steps)}.`);
   }
-  if (m.features !== EXPECTED_BUNDLE_SPEC.features) {
-    errors.push(`meta.features must be ${EXPECTED_BUNDLE_SPEC.features}, got ${String(m.features)}.`);
+  if (
+    typeof m.features !== 'number' ||
+    !(EXPECTED_BUNDLE_SPEC.supportedFeatures as readonly number[]).includes(m.features)
+  ) {
+    errors.push(
+      `meta.features must be one of [${EXPECTED_BUNDLE_SPEC.supportedFeatures.join(', ')}], got ${String(m.features)}.`
+    );
   }
   if (typeof m.threshold !== 'number' || m.threshold <= 0 || m.threshold > 1) {
     errors.push(`meta.threshold must be in (0, 1], got ${String(m.threshold)}.`);
