@@ -518,7 +518,10 @@ def build_vsl_temporal_model(
     reg = regularizers.l2(l2_weight) if l2_weight > 0.0 else None
     inp = layers.Input(shape=(steps, features), batch_size=batch_size, name="frames_in")
     is_large_vocab = int(num_classes) >= 100
-    d_model = 160 if (is_large_vocab and backbone in ("squeezeformer", "conformer")) else 128
+    if is_large_vocab and backbone in ("conformer", "part_fusion_net"):
+        d_model = 144
+    else:
+        d_model = 128
 
     if backbone in ("squeezeformer", "conformer", "mstcn_transformer", "part_fusion_net", "tcn_bigru"):
         x = _build_multi_stream_stem(
@@ -630,7 +633,7 @@ def build_vsl_temporal_model(
         max_pool = layers.GlobalMaxPooling1D(name="gmp")(x)
         pooled = layers.Concatenate(name="pool_concat")([avg_pool, max_pool])
 
-    head_units = 192 if is_large_vocab else 128
+    head_units = 160 if is_large_vocab else 128
     head = layers.Dense(head_units, activation="gelu", kernel_regularizer=reg, name="head_dense")(pooled)
     if is_large_vocab:
         head = layers.LayerNormalization(epsilon=1e-5, name="head_ln")(head)

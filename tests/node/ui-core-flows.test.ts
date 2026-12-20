@@ -225,6 +225,45 @@ describe('U-08 Camera sentence flow & MockEngine-free production src', () => {
       composeVietnameseSentence(['toi', 'mua', 'banh_mi'], { banh_mi: 'Bánh mì' }),
       'Tôi mua bánh mì.'
     );
+    // Covers 158-word expanded Southern VSL grammar (countries, holidays, places, weather)
+    assert.equal(
+      composeVietnameseSentence(['chu_nhat', 'toi', 'sieu_thi', 'mua', 'mi_goi']),
+      'Chủ nhật tôi mua mì gói ở siêu thị.'
+    );
+    assert.equal(
+      composeVietnameseSentence(['toi', 'muon', 'di', 'nhat_ban']),
+      'Tôi muốn đi Nhật Bản.'
+    );
+    assert.equal(
+      composeVietnameseSentence(['mua_dong', 'toi', 'lanh', 'muon', 'uong', 'nuoc']),
+      'Mùa đông tôi bị lạnh, muốn uống nước.'
+    );
+    // Decoupled Non-Manual Markers (Question, Head-Shake Negation, Pain Intensity; safe on neutral signs)
+    assert.equal(
+      composeVietnameseSentence(['an', 'pho'], undefined, { isQuestion: true, expression: 'question' }),
+      'Ăn phở không?'
+    );
+    assert.equal(
+      composeVietnameseSentence(['toi', 'muon', 'an'], undefined, { isNegation: true }),
+      'Tôi không muốn ăn.'
+    );
+    assert.equal(
+      composeVietnameseSentence(['dong_y'], undefined, { isNegation: true }),
+      'Không đồng ý.'
+    );
+    assert.equal(
+      composeVietnameseSentence(['toi', 'dau'], undefined, { expression: 'tense' }),
+      'Tôi bị đau rất nhiều!'
+    );
+    assert.equal(
+      composeVietnameseSentence(['giup_do'], undefined, { expression: 'tense' }),
+      'Xin hãy giúp tôi khẩn cấp!'
+    );
+    // Frowning while signing normal words MUST NOT distort the recognized words
+    assert.equal(
+      composeVietnameseSentence(['toi', 'muon', 'an', 'pho'], undefined, { expression: 'tense' }),
+      'Tôi muốn ăn phở.'
+    );
   });
 
   it('src/ contains zero MockEngine or recognizer-mock references', () => {

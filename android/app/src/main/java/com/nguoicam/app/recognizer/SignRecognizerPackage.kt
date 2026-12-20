@@ -72,6 +72,16 @@ class SignRecognizerModule(
     if (snapshot.posePoints != null) {
       map.putArray("posePoints", toDoubleArray(snapshot.posePoints))
     }
+    val face = snapshot.faceExpression
+    if (face != null) {
+      map.putString("faceExpression", face.expression)
+      map.putDouble("faceConfidence", if (face.confidence.isFinite()) face.confidence.toDouble() else 0.0)
+      map.putBoolean("faceIsQuestion", face.isQuestion)
+      map.putBoolean("faceIsNegation", face.isNegation)
+      if (face.faceContour != null) {
+        map.putArray("faceContour", toDoubleArray(face.faceContour))
+      }
+    }
 
     reactContext
       .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)

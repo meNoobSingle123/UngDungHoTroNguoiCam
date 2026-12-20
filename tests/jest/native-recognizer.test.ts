@@ -8,21 +8,31 @@ import {
   type RecognizerSkeletonFrame,
 } from '../../src/features/camera/nativeSignRecognizer.ts';
 import { createCameraSentenceFlow } from '../../src/features/camera/cameraSentenceFlow.ts';
+import { getWordDisplayText } from '@sign/sign-ui';
 import labels from '../../recognizer-bundle/labels.json';
 import meta from '../../recognizer-bundle/meta.json';
 import type { RecognizerEvent } from '@sign/recognizer-contract';
 
-describe('nativeSignRecognizer adapter & trained South-45 Conformer bundle', () => {
-  test('bundled labels.json and meta.json pass 45-word pure-Southern VSL contract', () => {
-    expect(labels).toHaveLength(46);
+describe('nativeSignRecognizer adapter & trained South-450 (310-dim) bundle', () => {
+  test('bundled labels.json and meta.json pass 450-word pure-Southern VSL 310-dim contract', () => {
+    expect(labels).toHaveLength(451);
     expect(labels[0]).toBe('none');
-    expect(meta.version).toBe('2.1.0-south45-v1');
-    expect(meta.preprocessVersion).toBe('vsl-hcm-262-v1');
+    expect(meta.version).toBe('3.0.0-south450-v1');
+    expect(meta.preprocessVersion).toBe('vsl-hcm-310-v2');
     expect(meta.steps).toBe(30);
-    expect(meta.features).toBe(262);
+    expect(meta.features).toBe(310);
     const enabled = meta.words.filter((w) => w.enabled);
-    expect(enabled).toHaveLength(41);
+    expect(enabled).toHaveLength(343);
     expect(enabled.every((w) => w.valAcc >= 0.9)).toBe(true);
+    // Every single word in the 450-word bundle must have a clean accented Vietnamese display label without raw parens
+    const missingDisplay = labels
+      .filter((w) => w !== 'none')
+      .filter((w) => getWordDisplayText(w) === w && w.includes('_'));
+    expect(missingDisplay).toEqual([]);
+    const noisyParens = labels
+      .filter((w) => w !== 'none')
+      .filter((w) => /[()]/.test(getWordDisplayText(w)));
+    expect(noisyParens).toEqual([]);
   });
 
   test('isNativeRecognizerAvailable is false without Android native module and true when present on Android', () => {
@@ -290,6 +300,44 @@ describe('nativeSignRecognizer adapter & trained South-45 Conformer bundle', () 
 
     expect(events.some((e) => e.type === 'locked' && e.word === 'uong')).toBe(true);
     await engine.stop();
+    unsub();
+  });
+
+  test('subscribeSkeletonOverlay parses decoupled FaceLandmarker expression & 24-point contour cleanly', () => {
+    const listeners: Record<string, ((payload: Record<string, unknown>) => void) | undefined> = {};
+    const received: RecognizerSkeletonFrame[] = [];
+    const unsub = subscribeSkeletonOverlay(
+      (frame) => received.push(frame),
+      null,
+      {
+        addListener(eventType, cb) {
+          listeners[eventType] = cb;
+          return { remove: jest.fn() };
+        },
+      }
+    );
+
+    const mockContour = Array.from({ length: 48 }, (_, i) => (i % 2 === 0 ? 0.5 : 0.35));
+    listeners.HandTalkRecognizerSkeleton?.({
+      facing: 'front',
+      imgWidth: 480,
+      imgHeight: 640,
+      meanLuma: 120,
+      faceExpression: 'tense',
+      faceConfidence: 0.72,
+      faceIsQuestion: false,
+      faceIsNegation: true,
+      faceContour: mockContour,
+    });
+
+    expect(received).toHaveLength(1);
+    expect(received[0]?.face).toEqual({
+      expression: 'tense',
+      confidence: 0.72,
+      isQuestion: false,
+      isNegation: true,
+      faceContour: mockContour,
+    });
     unsub();
   });
 });

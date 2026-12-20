@@ -1272,4 +1272,61 @@ describe('UI Screens & MockEngine integration (Jest / RNTL)', () => {
     await unmount();
     useSystemStore.setState({ fontLevel: 'medium', highContrast: false });
   });
+
+  test('CameraModal expands landscape caption panel when capturing, keeps hero scrollable at x2.1, and resets cleanly on close', async () => {
+    const RN = require('react-native');
+    const { Camera } = require('expo-camera');
+    const permSpy = jest
+      .spyOn(Camera, 'getCameraPermissionsAsync')
+      .mockResolvedValue({ granted: true, canAskAgain: true });
+    const dimSpy = jest.spyOn(RN, 'useWindowDimensions').mockReturnValue({
+      width: 840,
+      height: 390,
+      scale: 2,
+      fontScale: 1,
+    });
+    useSystemStore.setState({ fontLevel: 'max', permissionState: 'granted' });
+    let unmountFn: (() => Promise<void>) | null = null;
+    try {
+      const { rerender, unmount } = await render(
+        <ThemeProvider>
+          <CameraModal visible onClose={() => {}} />
+        </ThemeProvider>
+      );
+      unmountFn = unmount;
+      // Before capture in landscape: compact 96px rail
+      const railBefore = RN.StyleSheet.flatten(
+        screen.getByTestId('camera-bottom-column').props.style
+      );
+      expect(railBefore.width).toBe(96);
+
+      // Start capture -> bottom column expands >= 240px so live caption panel is readable in landscape
+      await fireEvent.press(screen.getByTestId('camera-hero-start-btn'));
+      expect(screen.getByTestId('in-camera-word-hud')).toBeTruthy();
+      const railDuring = RN.StyleSheet.flatten(
+        screen.getByTestId('camera-bottom-column').props.style
+      );
+      expect(railDuring.width).toBeGreaterThanOrEqual(240);
+
+      // Closing CameraModal stops active capture cleanly so reopening does not leak old session state
+      await rerender(
+        <ThemeProvider>
+          <CameraModal visible={false} onClose={() => {}} />
+        </ThemeProvider>
+      );
+      await rerender(
+        <ThemeProvider>
+          <CameraModal visible onClose={() => {}} />
+        </ThemeProvider>
+      );
+      expect(screen.getByTestId('camera-hero-start-btn')).toBeTruthy();
+    } finally {
+      if (unmountFn) {
+        await unmountFn();
+      }
+      permSpy.mockRestore();
+      dimSpy.mockRestore();
+      useSystemStore.setState({ fontLevel: 'medium' });
+    }
+  });
 });

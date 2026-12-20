@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ProcessPoolExecutor
 import hashlib
 import json
+import multiprocessing
+import os
 from pathlib import Path
 import re
 import sys
@@ -381,6 +384,7 @@ def _extract_single_video(
     pose_landmarker: object,
     hand_landmarker: object,
     tracker_cfg: PrimarySignerConfig,
+    max_sampled_frames: int = 45,
 ) -> tuple[np.ndarray, float, float, float, float, float]:
     import cv2
     import mediapipe as mp
@@ -394,7 +398,8 @@ def _extract_single_video(
         fps = 30.0
 
     raw_total = float(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0.0)
-    sample_stride = max(1, int(raw_total // 45)) if np.isfinite(raw_total) and raw_total > 48 else 1
+    target_cap = max(WINDOW_STEPS, int(max_sampled_frames))
+    sample_stride = max(1, int(np.ceil(raw_total / float(target_cap)))) if np.isfinite(raw_total) and raw_total > target_cap + 2 else 1
 
     tracker = PrimarySignerTracker(tracker_cfg)
     selections = []
@@ -415,6 +420,11 @@ def _extract_single_video(
             total_non_flash += 1
             if cur_idx % sample_stride != 0:
                 continue
+
+            h_px, w_px = bgr.shape[:2]
+            if max(h_px, w_px) > 480:
+                scale = 480.0 / float(max(h_px, w_px))
+                bgr = cv2.resize(bgr, (int(round(w_px * scale)), int(round(h_px * scale))), interpolation=cv2.INTER_AREA)
 
             gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
             luma_values.append(float(np.mean(gray)))
@@ -480,6 +490,89 @@ def _extract_single_video(
     return seq, float(hand_rate), float(pose_rate), mean_luma, mean_blur, duration_sec
 
 
+_WORKER_POSE: Any = None
+_WORKER_HAND: Any = None
+_WORKER_TRACKER_CFG: PrimarySignerConfig | None = None
+_WORKER_MIN_HAND_FRAMES: int = 8
+_WORKER_FEATURE_DIM: int = FEATURE_DIM
+_WORKER_MAX_FRAMES: int = 45
+
+
+def _init_extract_worker(
+    pose_model: str,
+    hand_model: str,
+    tracker_cfg_dict: Dict[str, Any],
+    min_valid_hand_frames: int,
+    feature_dim: int,
+    max_sampled_frames: int,
+) -> None:
+    global _WORKER_POSE, _WORKER_HAND, _WORKER_TRACKER_CFG, _WORKER_MIN_HAND_FRAMES, _WORKER_FEATURE_DIM, _WORKER_MAX_FRAMES
+    os.environ["OMP_NUM_THREADS"] = "1"
+    os.environ["OPENBLAS_NUM_THREADS"] = "1"
+    import cv2
+    from mediapipe.tasks import python as mp_python
+    from mediapipe.tasks.python import vision
+
+    cv2.setNumThreads(1)
+    _WORKER_TRACKER_CFG = PrimarySignerConfig(**tracker_cfg_dict)
+    _WORKER_MIN_HAND_FRAMES = int(min_valid_hand_frames)
+    _WORKER_FEATURE_DIM = int(feature_dim)
+    _WORKER_MAX_FRAMES = int(max_sampled_frames)
+
+    pose_opts = vision.PoseLandmarkerOptions(
+        base_options=mp_python.BaseOptions(model_asset_path=pose_model),
+        running_mode=vision.RunningMode.IMAGE,
+        num_poses=_WORKER_TRACKER_CFG.num_poses,
+        min_pose_detection_confidence=0.4,
+    )
+    hand_opts = vision.HandLandmarkerOptions(
+        base_options=mp_python.BaseOptions(model_asset_path=hand_model),
+        running_mode=vision.RunningMode.IMAGE,
+        num_hands=_WORKER_TRACKER_CFG.num_hands,
+        min_hand_detection_confidence=0.4,
+    )
+    _WORKER_POSE = vision.PoseLandmarker.create_from_options(pose_opts)
+    _WORKER_HAND = vision.HandLandmarker.create_from_options(hand_opts)
+
+
+def _run_extract_worker_job(
+    job: Tuple[str, str, str, str, str],
+) -> Tuple[bool, Dict[str, Any]]:
+    signer_id, wid, vpath_str, rel_id, split_hint = job
+    assert _WORKER_POSE is not None and _WORKER_HAND is not None and _WORKER_TRACKER_CFG is not None
+    seq, h_rate, p_rate, mean_luma, mean_blur, dur_sec = _extract_single_video(
+        Path(vpath_str),
+        _WORKER_POSE,
+        _WORKER_HAND,
+        _WORKER_TRACKER_CFG,
+        max_sampled_frames=_WORKER_MAX_FRAMES,
+    )
+    valid_hands = int(np.sum((seq[:, 258] > 0.5) | (seq[:, 259] > 0.5)))
+    has_pose = int(np.sum(seq[:, 260] > 0.5))
+    if has_pose < 8 or dur_sec < 0.35 or (wid != "none" and valid_hands < _WORKER_MIN_HAND_FRAMES):
+        return False, {
+            "clipId": rel_id,
+            "pose_steps": has_pose,
+            "hand_steps": valid_hands,
+            "durationSec": round(dur_sec, 2),
+            "brightness": round(mean_luma, 1),
+        }
+    if _WORKER_FEATURE_DIM == FEATURE_DIM_310:
+        seq = expand_sequence_262_to_310(seq)
+    return True, {
+        "seq": seq,
+        "wid": wid,
+        "signer_id": signer_id,
+        "rel_id": rel_id,
+        "split_hint": split_hint,
+        "h_rate": h_rate,
+        "p_rate": p_rate,
+        "mean_luma": mean_luma,
+        "mean_blur": mean_blur,
+        "dur_sec": dur_sec,
+    }
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Extract MediaPipe 30x262 or 30x310 dataset with primary-signer lock.")
     parser.add_argument("--config", default=str(REPO_ROOT / "ml/config/vsl_hcm_v1.json"))
@@ -488,6 +581,8 @@ def main() -> None:
     parser.add_argument("--vsl2-oov-none", type=int, default=240, help="Max non-target clips from vsl-v2 sampled into `none`")
     parser.add_argument("--auto-top-words", type=int, default=0, help="If >0, auto-select top N pure-Southern words from vsl-v2 while preserving base config words")
     parser.add_argument("--feature-dim", type=int, choices=[FEATURE_DIM, FEATURE_DIM_310], default=FEATURE_DIM, help="Feature vector width: 262 (classic) or 310 (262 + 48 hand-geometry angles)")
+    parser.add_argument("--workers", type=int, default=1, help="Parallel CPU worker processes for MediaPipe extraction (recommended: 4 on Kaggle CPU)")
+    parser.add_argument("--max-frames", type=int, default=45, help="Max evenly-sampled frames processed per clip (32 for fast 210-word extraction)")
     parser.add_argument("--vsl400-zip-dir", default="", help="Optional folder containing VSL400 Drive Part_*.zip archives for streaming multi-view extraction")
     parser.add_argument("--vsl400-views", default="left_view,right_view,front_view", help="Comma-separated VSL400 views to include from zip archives")
     parser.add_argument("--vsl400-max-per-word-view", type=int, default=20, help="Max clips per (word, view) streamed from VSL400 zip archives")
@@ -628,88 +723,138 @@ def main() -> None:
     durations_list: List[float] = []
     skipped: List[dict] = []
 
-    with (
-        vision.PoseLandmarker.create_from_options(pose_opts) as pose_lm,
-        vision.HandLandmarker.create_from_options(hand_opts) as hand_lm,
-    ):
-        for signer_id, wid, vpath, rel_id, split_hint in tqdm(jobs, desc=f"Extracting 30x{args.feature_dim}"):
-            seq, h_rate, p_rate, mean_luma, mean_blur, dur_sec = _extract_single_video(
-                vpath, pose_lm, hand_lm, tracker_cfg
-            )
-            valid_hands = int(np.sum((seq[:, 258] > 0.5) | (seq[:, 259] > 0.5)))
-            has_pose = int(np.sum(seq[:, 260] > 0.5))
+    workers = max(1, int(args.workers))
+    max_frames = max(WINDOW_STEPS, int(args.max_frames))
 
-            if has_pose < 8 or dur_sec < 0.35 or (wid != "none" and valid_hands < min_valid_hand_frames):
-                skipped.append(
-                    {
-                        "clipId": rel_id,
-                        "pose_steps": has_pose,
-                        "hand_steps": valid_hands,
-                        "durationSec": round(dur_sec, 2),
-                        "brightness": round(mean_luma, 1),
-                    }
-                )
-                continue
+    if jobs and workers > 1:
+        tracker_cfg_dict = {
+            "num_poses": tracker_cfg.num_poses,
+            "num_hands": tracker_cfg.num_hands,
+            "min_pose_visibility": tracker_cfg.min_pose_visibility,
+            "min_shoulder_width": tracker_cfg.min_shoulder_width,
+            "center_target_x": tracker_cfg.center_target_x,
+            "center_target_y": tracker_cfg.center_target_y,
+            "tracking_hysteresis_max_jump": tracker_cfg.tracking_hysteresis_max_jump,
+            "wrist_match_radius_torso_ratio": tracker_cfg.wrist_match_radius_torso_ratio,
+        }
+        str_jobs = [(s, w, str(vp), rid, sh) for s, w, vp, rid, sh in jobs]
+        ctx = multiprocessing.get_context("spawn")
+        with ProcessPoolExecutor(
+            max_workers=workers,
+            mp_context=ctx,
+            initializer=_init_extract_worker,
+            initargs=(
+                args.pose_model,
+                args.hand_model,
+                tracker_cfg_dict,
+                min_valid_hand_frames,
+                int(args.feature_dim),
+                max_frames,
+            ),
+        ) as ex:
+            for ok, payload in tqdm(
+                ex.map(_run_extract_worker_job, str_jobs, chunksize=8),
+                total=len(str_jobs),
+                desc=f"Extracting 30x{args.feature_dim} ({workers} CPUs)",
+            ):
+                if not ok:
+                    skipped.append(payload)
+                    continue
+                features_list.append(payload["seq"])
+                y_list.append(label_to_idx[payload["wid"]])
+                signers_list.append(payload["signer_id"])
+                clip_ids_list.append(payload["rel_id"])
+                split_hints_list.append(payload["split_hint"])
+                hand_rates.append(payload["h_rate"])
+                pose_rates.append(payload["p_rate"])
+                brightness_list.append(payload["mean_luma"])
+                blur_list.append(payload["mean_blur"])
+                durations_list.append(payload["dur_sec"])
 
-            if int(args.feature_dim) == FEATURE_DIM_310:
-                seq = expand_sequence_262_to_310(seq)
-            features_list.append(seq)
-            y_list.append(label_to_idx[wid])
-            signers_list.append(signer_id)
-            clip_ids_list.append(rel_id)
-            split_hints_list.append(split_hint)
-            hand_rates.append(h_rate)
-            pose_rates.append(p_rate)
-            brightness_list.append(mean_luma)
-            blur_list.append(mean_blur)
-            durations_list.append(dur_sec)
+    if (jobs and workers <= 1) or zip_stream_jobs:
+        with (
+            vision.PoseLandmarker.create_from_options(pose_opts) as pose_lm,
+            vision.HandLandmarker.create_from_options(hand_opts) as hand_lm,
+        ):
+            if jobs and workers <= 1:
+                for signer_id, wid, vpath, rel_id, split_hint in tqdm(jobs, desc=f"Extracting 30x{args.feature_dim}"):
+                    seq, h_rate, p_rate, mean_luma, mean_blur, dur_sec = _extract_single_video(
+                        vpath, pose_lm, hand_lm, tracker_cfg, max_sampled_frames=max_frames
+                    )
+                    valid_hands = int(np.sum((seq[:, 258] > 0.5) | (seq[:, 259] > 0.5)))
+                    has_pose = int(np.sum(seq[:, 260] > 0.5))
 
-        if zip_stream_jobs:
-            with tempfile.TemporaryDirectory(prefix="vsl400_stream_") as tmp_dir:
-                tmp_root = Path(tmp_dir)
-                by_zip: Dict[Path, List[Tuple[str, str, str, str, str]]] = {}
-                for zp, signer_id, wid, member, rel_id, split_hint in zip_stream_jobs:
-                    by_zip.setdefault(zp, []).append((signer_id, wid, member, rel_id, split_hint))
+                    if has_pose < 8 or dur_sec < 0.35 or (wid != "none" and valid_hands < min_valid_hand_frames):
+                        skipped.append(
+                            {
+                                "clipId": rel_id,
+                                "pose_steps": has_pose,
+                                "hand_steps": valid_hands,
+                                "durationSec": round(dur_sec, 2),
+                                "brightness": round(mean_luma, 1),
+                            }
+                        )
+                        continue
 
-                for zp, entries in by_zip.items():
-                    with zipfile.ZipFile(zp, "r") as zf:
-                        for signer_id, wid, member, rel_id, split_hint in tqdm(
-                            entries, desc=f"Streaming {zp.name}"
-                        ):
-                            tmp_vid = tmp_root / Path(member).name
-                            try:
-                                raw_bytes = zf.read(member)
-                                digest = hashlib.sha256(raw_bytes).hexdigest()
-                                if digest in seen_hashes:
-                                    duplicates.append({"duplicate": rel_id, "original": seen_hashes[digest]})
+                    if int(args.feature_dim) == FEATURE_DIM_310:
+                        seq = expand_sequence_262_to_310(seq)
+                    features_list.append(seq)
+                    y_list.append(label_to_idx[wid])
+                    signers_list.append(signer_id)
+                    clip_ids_list.append(rel_id)
+                    split_hints_list.append(split_hint)
+                    hand_rates.append(h_rate)
+                    pose_rates.append(p_rate)
+                    brightness_list.append(mean_luma)
+                    blur_list.append(mean_blur)
+                    durations_list.append(dur_sec)
+
+            if zip_stream_jobs:
+                with tempfile.TemporaryDirectory(prefix="vsl400_stream_") as tmp_dir:
+                    tmp_root = Path(tmp_dir)
+                    by_zip: Dict[Path, List[Tuple[str, str, str, str, str]]] = {}
+                    for zp, signer_id, wid, member, rel_id, split_hint in zip_stream_jobs:
+                        by_zip.setdefault(zp, []).append((signer_id, wid, member, rel_id, split_hint))
+
+                    for zp, entries in by_zip.items():
+                        with zipfile.ZipFile(zp, "r") as zf:
+                            for signer_id, wid, member, rel_id, split_hint in tqdm(
+                                entries, desc=f"Streaming {zp.name}"
+                            ):
+                                tmp_vid = tmp_root / Path(member).name
+                                try:
+                                    raw_bytes = zf.read(member)
+                                    digest = hashlib.sha256(raw_bytes).hexdigest()
+                                    if digest in seen_hashes:
+                                        duplicates.append({"duplicate": rel_id, "original": seen_hashes[digest]})
+                                        continue
+                                    seen_hashes[digest] = rel_id
+                                    tmp_vid.write_bytes(raw_bytes)
+                                    seq, h_rate, p_rate, mean_luma, mean_blur, dur_sec = _extract_single_video(
+                                        tmp_vid, pose_lm, hand_lm, tracker_cfg, max_sampled_frames=max_frames
+                                    )
+                                finally:
+                                    if tmp_vid.exists():
+                                        tmp_vid.unlink(missing_ok=True)
+
+                                valid_hands = int(np.sum((seq[:, 258] > 0.5) | (seq[:, 259] > 0.5)))
+                                has_pose = int(np.sum(seq[:, 260] > 0.5))
+                                if has_pose < 8 or dur_sec < 0.35 or (wid != "none" and valid_hands < min_valid_hand_frames):
+                                    skipped.append({"clipId": rel_id, "pose_steps": has_pose, "hand_steps": valid_hands})
                                     continue
-                                seen_hashes[digest] = rel_id
-                                tmp_vid.write_bytes(raw_bytes)
-                                seq, h_rate, p_rate, mean_luma, mean_blur, dur_sec = _extract_single_video(
-                                    tmp_vid, pose_lm, hand_lm, tracker_cfg
-                                )
-                            finally:
-                                if tmp_vid.exists():
-                                    tmp_vid.unlink(missing_ok=True)
-
-                            valid_hands = int(np.sum((seq[:, 258] > 0.5) | (seq[:, 259] > 0.5)))
-                            has_pose = int(np.sum(seq[:, 260] > 0.5))
-                            if has_pose < 8 or dur_sec < 0.35 or (wid != "none" and valid_hands < min_valid_hand_frames):
-                                skipped.append({"clipId": rel_id, "pose_steps": has_pose, "hand_steps": valid_hands})
-                                continue
-                            if int(args.feature_dim) == FEATURE_DIM_310:
-                                seq = expand_sequence_262_to_310(seq)
-                            features_list.append(seq)
-                            y_list.append(label_to_idx[wid])
-                            signers_list.append(signer_id)
-                            clip_ids_list.append(rel_id)
-                            split_hints_list.append(split_hint)
-                            hand_rates.append(h_rate)
-                            pose_rates.append(p_rate)
-                            brightness_list.append(mean_luma)
-                            blur_list.append(mean_blur)
-                            durations_list.append(dur_sec)
-                            dialect_audit["vsl400ZipClipsStreamed"] += 1
+                                if int(args.feature_dim) == FEATURE_DIM_310:
+                                    seq = expand_sequence_262_to_310(seq)
+                                features_list.append(seq)
+                                y_list.append(label_to_idx[wid])
+                                signers_list.append(signer_id)
+                                clip_ids_list.append(rel_id)
+                                split_hints_list.append(split_hint)
+                                hand_rates.append(h_rate)
+                                pose_rates.append(p_rate)
+                                brightness_list.append(mean_luma)
+                                blur_list.append(mean_blur)
+                                durations_list.append(dur_sec)
+                                dialect_audit["vsl400ZipClipsStreamed"] += 1
 
     out_path = Path(args.out_npz)
     out_path.parent.mkdir(parents=True, exist_ok=True)

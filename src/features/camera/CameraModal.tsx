@@ -14,7 +14,10 @@ import type { RecognizerEngine, RecognizerEvent, WordId } from '@sign/recognizer
 import { buildSentence } from '@sign/sentence-builder';
 import { getWordDisplayText } from '@sign/sign-ui';
 import { SignCameraScreen } from '@sign/sign-ui/camera-screen';
-import { composeVietnameseSentence } from './vslSentenceComposer.ts';
+import {
+  composeVietnameseSentence,
+  type NonManualMarkerInput,
+} from './vslSentenceComposer.ts';
 import {
   hapticLight,
   hapticSuccess,
@@ -41,6 +44,7 @@ import {
   createNativeRecognizerEngine,
   isNativeRecognizerAvailable,
   setCameraOrientationUnlocked,
+  type FaceExpressionData,
 } from './nativeSignRecognizer.ts';
 
 declare const __DEV__: boolean | undefined;
@@ -56,8 +60,39 @@ function renderDevPanel(engine: RecognizerEngine): React.ReactNode {
   return null;
 }
 
-function composeNaturalText(words: readonly WordId[]): string | null {
-  return composeVietnameseSentence(words);
+function composeNaturalText(
+  words: readonly WordId[],
+  nmm?: NonManualMarkerInput | null
+): string | null {
+  return composeVietnameseSentence(words, undefined, nmm);
+}
+
+interface ExpressionBadgeMeta {
+  label: string;
+  icon: 'happy-outline' | 'help-circle-outline' | 'alert-circle-outline' | 'swap-horizontal-outline' | 'sparkles-outline';
+  accent: string;
+}
+
+function getExpressionBadgeMeta(
+  face: FaceExpressionData | null
+): ExpressionBadgeMeta | null {
+  if (!face) return null;
+  if (face.isNegation) {
+    return { label: 'Lắc đầu · Phủ định', icon: 'swap-horizontal-outline', accent: '#F87171' };
+  }
+  if (face.isQuestion || face.expression === 'question') {
+    return { label: 'Nhướng mày · Câu hỏi', icon: 'help-circle-outline', accent: '#FBBF24' };
+  }
+  if (face.expression === 'tense') {
+    return { label: 'Nhăn mặt · Nhấn mạnh', icon: 'alert-circle-outline', accent: '#FB7185' };
+  }
+  if (face.expression === 'happy') {
+    return { label: 'Cười · Thân thiện', icon: 'happy-outline', accent: '#4ADE80' };
+  }
+  if (face.expression === 'surprised') {
+    return { label: 'Ngạc nhiên', icon: 'sparkles-outline', accent: '#38BDF8' };
+  }
+  return null;
 }
 
 export interface CameraModalProps {
@@ -109,6 +144,8 @@ export function CameraModal({
   const [devPanelOpen, setDevPanelOpen] = useState(false);
   const [requestingPerm, setRequestingPerm] = useState(false);
   const [largeTextSentence, setLargeTextSentence] = useState<string | null>(null);
+  const [liveFace, setLiveFace] = useState<FaceExpressionData | null>(null);
+  const [capturedNmm, setCapturedNmm] = useState<NonManualMarkerInput | null>(null);
   const [isAppActive, setIsAppActive] = useState(
     () => AppState.currentState !== 'background' && AppState.currentState !== 'inactive'
   );
@@ -118,7 +155,14 @@ export function CameraModal({
   const enabledWordsLabel = useMemo(() => {
     const words = engine.info().enabledWords;
     if (words.length === 0) return '';
-    return words.map((w) => getWordDisplayText(w)).join(' · ');
+    if (words.length <= 8) {
+      return words.map((w) => getWordDisplayText(w)).join(' · ');
+    }
+    const preview = words
+      .slice(0, 6)
+      .map((w) => getWordDisplayText(w))
+      .join(' · ');
+    return `${words.length} từ Miền Nam sẵn sàng (${preview} · +${words.length - 6} từ khác)`;
   }, [engine]);
 
   const refreshPermission = useCallback(async () => {
@@ -127,10 +171,16 @@ export function CameraModal({
 
   useEffect(() => {
     setCameraOrientationUnlocked(visible);
+    if (!visible) {
+      setLiveFace(null);
+      setCapturedNmm(null);
+      setLargeTextSentence(null);
+      setSnapshot((prev) => (prev.phase === 'capturing' ? flow.stopCapture() : prev));
+    }
     return () => {
       setCameraOrientationUnlocked(false);
     };
-  }, [visible]);
+  }, [flow, visible]);
 
   useEffect(() => {
     if (!visible) return;
@@ -146,7 +196,7 @@ export function CameraModal({
       }
     });
     return () => {
-      appSub.remove();
+      appSub?.remove();
     };
   }, [refreshPermission, visible]);
 
@@ -184,10 +234,29 @@ export function CameraModal({
   }, [flow, shouldTick]);
 
   useEffect(() => {
-    if (snapshot.composingWords.length > 0) {
-      hudScrollRef.current?.scrollToEnd({ animated: true });
+    if (snapshot.composingWords.length === 0) {
+      setCapturedNmm(null);
+      return;
     }
+    hudScrollRef.current?.scrollToEnd({ animated: true });
   }, [snapshot.composingWords.length]);
+
+  const handleFaceExpressionChange = useCallback((face: FaceExpressionData | null) => {
+    setLiveFace(face);
+    if (!face) return;
+    if (face.isQuestion || face.isNegation || face.expression === 'tense') {
+      setCapturedNmm((prev) => ({
+        expression:
+          face.expression === 'tense'
+            ? 'tense'
+            : prev?.expression === 'tense'
+              ? 'tense'
+              : face.expression,
+        isQuestion: Boolean(prev?.isQuestion || face.isQuestion || face.expression === 'question'),
+        isNegation: Boolean(prev?.isNegation || face.isNegation),
+      }));
+    }
+  }, []);
 
   const handleRequestCamera = useCallback(async () => {
     if (requestingPerm) return;
@@ -228,8 +297,12 @@ export function CameraModal({
   };
 
   const composedText = useMemo(
-    () => composeNaturalText(snapshot.composingWords.map((item) => item.word)),
-    [snapshot.composingWords]
+    () =>
+      composeNaturalText(
+        snapshot.composingWords.map((item) => item.word),
+        capturedNmm
+      ),
+    [snapshot.composingWords, capturedNmm]
   );
 
   const templateMatch = useMemo(() => {
@@ -240,9 +313,20 @@ export function CameraModal({
     );
   }, [snapshot.composingWords]);
 
+  const hasActiveNmm = Boolean(
+    capturedNmm &&
+      (capturedNmm.isQuestion || capturedNmm.isNegation || capturedNmm.expression === 'tense')
+  );
+
+  const expressionBadge = useMemo(() => getExpressionBadgeMeta(liveFace), [liveFace]);
+
   const handleSpeakNow = () => {
     const t = Date.now();
     setNowMs(t);
+    if (composedText && hasActiveNmm) {
+      setSnapshot(flow.commitFreeText(composedText, t));
+      return;
+    }
     if (snapshot.phase === 'reviewing' && snapshot.pendingSentence) {
       setSnapshot(flow.commitReviewNow(t));
       return;
@@ -257,10 +341,13 @@ export function CameraModal({
     snapshot.composingWords.length > 0;
   const showLandscapeSheet =
     isLandscape &&
-    ((snapshot.phase === 'committed' && Boolean(snapshot.committedSentence)) || showCompletedSheet);
+    (isCapturing ||
+      (snapshot.phase === 'committed' && Boolean(snapshot.committedSentence)) ||
+      showCompletedSheet);
 
   return (
-    <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
+    <>
+    <Modal visible={visible && !largeTextSentence} animationType="slide" onRequestClose={onClose}>
       <SafeAreaView edges={['top', 'bottom']} style={[styles.root, { backgroundColor: theme.colors.bg }]}>
         {/* ─── Compact Header ─── */}
         <View
@@ -395,7 +482,11 @@ export function CameraModal({
                   }}
                   modelPendingLabel={VI_STRINGS.camera.modelPendingBanner}
                   renderCameraPreview={({ active: capActive, facing: previewFacing }) => (
-                    <LiveCameraPreview facing={previewFacing} active={capActive} />
+                    <LiveCameraPreview
+                      facing={previewFacing}
+                      active={capActive}
+                      onFaceExpressionChange={handleFaceExpressionChange}
+                    />
                   )}
                   hideTranscript
                   renderDebugPanel={
@@ -425,6 +516,12 @@ export function CameraModal({
                         },
                       ]}
                     >
+                      <ScrollView
+                        showsVerticalScrollIndicator={false}
+                        bounces={false}
+                        style={styles.heroCardScroll}
+                        contentContainerStyle={styles.heroCardScrollContent}
+                      >
                       {!isLandscape ? (
                         <View
                           style={[
@@ -455,7 +552,7 @@ export function CameraModal({
                         variant="caption"
                         color={highContrast ? '#FFFFFF' : '#CBD5E1'}
                         style={styles.centerText}
-                        numberOfLines={isLandscape ? 1 : undefined}
+                        numberOfLines={isLandscape ? 1 : 2}
                       >
                         Hỗ trợ cả màn hình dọc và ngang · Hạ tay xuống để xem lại câu
                       </AppText>
@@ -479,7 +576,7 @@ export function CameraModal({
                           <AppText
                             variant="caption"
                             color="#E2E8F0"
-                            numberOfLines={isLandscape ? 2 : undefined}
+                            numberOfLines={2}
                           >
                             {enabledWordsLabel}
                           </AppText>
@@ -514,103 +611,36 @@ export function CameraModal({
                           {VI_STRINGS.camera.startButton}
                         </AppText>
                       </Pressable>
+                      </ScrollView>
                     </View>
                   </View>
                 ) : null}
 
-                {/* ─── Thanh chữ chạy ngang bên trong camera khi đang nhận ─── */}
-                {isCapturing ? (
-                  <View style={styles.inCameraHudWrap} pointerEvents="box-none">
+                {/* ─── Nhãn biểu cảm khuôn mặt (Kênh 2 phi thủ công) gọn trên góc phải ─── */}
+                {isCapturing && expressionBadge ? (
+                  <View style={styles.expressionBadgeWrap} pointerEvents="none">
                     <View
-                      testID="in-camera-word-hud"
+                      testID="camera-face-expression-badge"
                       style={[
-                        styles.inCameraHudCard,
+                        styles.expressionBadgePill,
                         {
-                          backgroundColor: highContrast
-                            ? '#000000'
-                            : 'rgba(15, 23, 42, 0.82)',
-                          borderColor: highContrast
-                            ? '#FFD600'
-                            : templateMatch
-                              ? 'rgba(74, 222, 128, 0.6)'
-                              : 'rgba(255, 255, 255, 0.22)',
-                          borderRadius: theme.radii.subCard,
+                          backgroundColor: highContrast ? '#000000' : 'rgba(15, 23, 42, 0.84)',
+                          borderColor: highContrast ? '#FFD600' : expressionBadge.accent,
                         },
                       ]}
                     >
-                      {snapshot.composingWords.length === 0 ? (
-                        <AppText variant="caption" bold color={highContrast ? '#FFD600' : '#E2E8F0'}>
-                          Làm từng ký hiệu rồi hạ tay để hoàn tất
-                        </AppText>
-                      ) : (
-                        <>
-                          <ScrollView
-                            ref={hudScrollRef}
-                            horizontal
-                            showsHorizontalScrollIndicator={false}
-                            contentContainerStyle={styles.horizontalWordRibbon}
-                            testID="horizontal-word-ribbon"
-                          >
-                            {snapshot.composingWords.map((item, idx) => (
-                              <Pressable
-                                key={`${item.word}-${item.tMs}-${idx}`}
-                                accessibilityRole="button"
-                                accessibilityLabel={`${VI_STRINGS.cards.deleteButton} ${getWordDisplayText(item.word)}`}
-                                hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
-                                onPress={() => {
-                                  hapticLight();
-                                  setSnapshot(flow.removeWordAt(idx));
-                                }}
-                                style={[
-                                  styles.hudWordChip,
-                                  {
-                                    backgroundColor: highContrast ? '#FFD600' : theme.colors.primary,
-                                    borderRadius: theme.radii.chip,
-                                  },
-                                ]}
-                              >
-                                <AppText
-                                  variant="label"
-                                  bold
-                                  color={highContrast ? '#000000' : theme.colors.onPrimary}
-                                >
-                                  {getWordDisplayText(item.word)} ×
-                                </AppText>
-                              </Pressable>
-                            ))}
-                          </ScrollView>
-
-                          {composedText ? (
-                            <View testID="camera-sentence-preview" style={styles.hudSentenceRow}>
-                              <Ionicons
-                                name={templateMatch ? 'checkmark-circle' : 'text-outline'}
-                                size={15}
-                                color={templateMatch ? '#4ADE80' : '#93C5FD'}
-                              />
-                              <AppText
-                                variant="label"
-                                bold
-                                numberOfLines={1}
-                                color={highContrast ? '#FFD600' : '#FFFFFF'}
-                                style={{ flex: 1 }}
-                              >
-                                {templateMatch
-                                  ? `${VI_STRINGS.camera.previewSentenceLabel} ${templateMatch.text}`
-                                  : `Ghép từ: ${composedText}`}
-                              </AppText>
-                            </View>
-                          ) : null}
-                        </>
-                      )}
-
-                      {snapshot.notice ? (
-                        <View style={styles.hudNoticeRow}>
-                          <Ionicons name="information-circle" size={14} color="#FDE047" />
-                          <AppText variant="caption" bold color="#FEF08A" style={{ flex: 1 }}>
-                            {snapshot.notice}
-                          </AppText>
-                        </View>
-                      ) : null}
+                      <Ionicons
+                        name={expressionBadge.icon}
+                        size={14}
+                        color={highContrast ? '#FFD600' : expressionBadge.accent}
+                      />
+                      <AppText
+                        variant="caption"
+                        bold
+                        color={highContrast ? '#FFD600' : '#FFFFFF'}
+                      >
+                        {expressionBadge.label}
+                      </AppText>
                     </View>
                   </View>
                 ) : null}
@@ -618,8 +648,9 @@ export function CameraModal({
             )}
           </View>
 
-          {/* ─── Bảng dưới cùng (dọc) hoặc sát mép phải (xoay ngang) ─── */}
+          {/* ─── Bảng phụ đề chữ chạy & điều khiển (không che mặt/tay trong khung camera) ─── */}
           <View
+            testID="camera-bottom-column"
             style={[
               styles.bottomColumn,
               isLandscape &&
@@ -628,6 +659,124 @@ export function CameraModal({
                   : styles.bottomColumnLandscapeRail),
             ]}
           >
+            {isCapturing ? (
+              <View
+                testID="in-camera-word-hud"
+                style={[
+                  styles.liveCaptionPanel,
+                  {
+                    backgroundColor: highContrast ? '#000000' : theme.colors.surface,
+                    borderColor: highContrast
+                      ? '#FFD600'
+                      : composedText
+                        ? theme.colors.primary
+                        : theme.colors.border,
+                    borderRadius: theme.radii.subCard,
+                  },
+                ]}
+              >
+                {snapshot.composingWords.length === 0 ? (
+                  <View style={styles.hudEmptyRow}>
+                    <Ionicons
+                      name="hand-left-outline"
+                      size={18}
+                      color={highContrast ? '#FFD600' : theme.colors.primary}
+                    />
+                    <AppText
+                      variant="label"
+                      bold
+                      color={highContrast ? '#FFD600' : theme.colors.textMuted}
+                      style={{ flex: 1 }}
+                    >
+                      Làm từng ký hiệu rồi hạ tay để hoàn tất câu
+                    </AppText>
+                  </View>
+                ) : (
+                  <>
+                    {composedText ? (
+                      <View testID="camera-sentence-preview" style={styles.hudSentenceRow}>
+                        <Ionicons
+                          name={templateMatch ? 'checkmark-circle' : 'chatbubble-ellipses-outline'}
+                          size={20}
+                          color={
+                            highContrast
+                              ? '#FFD600'
+                              : templateMatch
+                                ? theme.colors.success
+                                : theme.colors.primary
+                          }
+                        />
+                        <AppText
+                          variant="subhead"
+                          bold
+                          numberOfLines={2}
+                          color={highContrast ? '#FFD600' : theme.colors.text}
+                          style={{ flex: 1 }}
+                        >
+                          {templateMatch && !hasActiveNmm
+                            ? `${VI_STRINGS.camera.previewSentenceLabel} ${templateMatch.text}`
+                            : composedText}
+                        </AppText>
+                      </View>
+                    ) : null}
+
+                    <ScrollView
+                      ref={hudScrollRef}
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      contentContainerStyle={styles.horizontalWordRibbon}
+                      testID="horizontal-word-ribbon"
+                    >
+                      {snapshot.composingWords.map((item, idx) => (
+                        <Pressable
+                          key={`${item.word}-${item.tMs}-${idx}`}
+                          accessibilityRole="button"
+                          accessibilityLabel={`${VI_STRINGS.cards.deleteButton} ${getWordDisplayText(item.word)}`}
+                          hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
+                          onPress={() => {
+                            hapticLight();
+                            setSnapshot(flow.removeWordAt(idx));
+                          }}
+                          style={[
+                            styles.hudWordChip,
+                            {
+                              backgroundColor: highContrast ? '#FFD600' : theme.colors.primary,
+                              borderRadius: theme.radii.chip,
+                            },
+                          ]}
+                        >
+                          <AppText
+                            variant="label"
+                            bold
+                            color={highContrast ? '#000000' : theme.colors.onPrimary}
+                          >
+                            {getWordDisplayText(item.word)} ×
+                          </AppText>
+                        </Pressable>
+                      ))}
+                    </ScrollView>
+                  </>
+                )}
+
+                {snapshot.notice ? (
+                  <View style={styles.hudNoticeRow}>
+                    <Ionicons
+                      name="information-circle"
+                      size={15}
+                      color={highContrast ? '#FFD600' : theme.colors.warning}
+                    />
+                    <AppText
+                      variant="caption"
+                      bold
+                      color={highContrast ? '#FFD600' : theme.colors.textMuted}
+                      style={{ flex: 1 }}
+                    >
+                      {snapshot.notice}
+                    </AppText>
+                  </View>
+                ) : null}
+              </View>
+            ) : null}
             {snapshot.phase === 'committed' && snapshot.committedSentence ? (
               <View
                 testID="camera-committed-box"
@@ -1000,15 +1149,16 @@ export function CameraModal({
             )}
           </View>
         </View>
-
-        <LargeTextModal
-          visible={!!largeTextSentence}
-          text={largeTextSentence ?? ''}
-          badgeLabel="Tôi"
-          onClose={() => setLargeTextSentence(null)}
-        />
       </SafeAreaView>
     </Modal>
+
+    <LargeTextModal
+      visible={visible && !!largeTextSentence}
+      text={largeTextSentence ?? ''}
+      badgeLabel="Tôi"
+      onClose={() => setLargeTextSentence(null)}
+    />
+    </>
   );
 }
 
@@ -1096,16 +1246,22 @@ const styles = StyleSheet.create({
   heroCard: {
     width: '100%',
     maxWidth: 420,
+    maxHeight: '100%',
     borderWidth: 1,
     padding: 16,
     alignItems: 'center',
-    gap: 8,
   },
   heroCardLandscape: {
     maxWidth: 480,
     paddingHorizontal: 14,
     paddingVertical: 10,
-    gap: 6,
+  },
+  heroCardScroll: {
+    width: '100%',
+  },
+  heroCardScrollContent: {
+    alignItems: 'center',
+    gap: 8,
   },
   heroIconBadge: {
     width: 54,
@@ -1137,17 +1293,30 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     marginTop: 4,
   },
-  inCameraHudWrap: {
+  expressionBadgeWrap: {
     position: 'absolute',
-    top: 68,
-    left: 10,
+    top: 64,
     right: 10,
   },
-  inCameraHudCard: {
+  expressionBadgePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
     borderWidth: 1,
+    borderRadius: 999,
     paddingHorizontal: 10,
-    paddingVertical: 8,
-    gap: 6,
+    paddingVertical: 5,
+  },
+  liveCaptionPanel: {
+    borderWidth: 1.5,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    gap: 8,
+  },
+  hudEmptyRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
   horizontalWordRibbon: {
     flexDirection: 'row',

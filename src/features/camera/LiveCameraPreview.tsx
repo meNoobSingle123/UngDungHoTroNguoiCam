@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { CameraView, type CameraType } from 'expo-camera';
 import { Ionicons } from '@expo/vector-icons';
@@ -8,6 +8,7 @@ import { HandPoseSkeletonOverlay } from './HandPoseSkeletonOverlay.tsx';
 import {
   getNativeCameraPreviewComponent,
   subscribeSkeletonOverlay,
+  type FaceExpressionData,
   type RecognizerSkeletonFrame,
 } from './nativeSignRecognizer.ts';
 
@@ -15,19 +16,24 @@ export interface LiveCameraPreviewProps {
   facing: CameraType;
   active: boolean;
   onCameraReady?: () => void;
+  onFaceExpressionChange?: (face: FaceExpressionData | null) => void;
 }
 
 /**
- * Preview-only CameraX view (zero disk recording or network streaming) with in-RAM hand/pose skeleton overlay.
+ * Preview-only CameraX view (zero disk recording or network streaming) with in-RAM hand/pose/face overlay.
  */
 export function LiveCameraPreview({
   facing,
   active,
   onCameraReady,
+  onFaceExpressionChange,
 }: LiveCameraPreviewProps): React.ReactElement {
   const theme = useAppTheme();
   const [mountError, setMountError] = useState<string | null>(null);
   const [skeleton, setSkeleton] = useState<RecognizerSkeletonFrame | null>(null);
+  const lastFaceKeyRef = useRef<string>('none');
+  const faceCallbackRef = useRef(onFaceExpressionChange);
+  faceCallbackRef.current = onFaceExpressionChange;
 
   useEffect(() => {
     setMountError(null);
@@ -36,10 +42,22 @@ export function LiveCameraPreview({
   useEffect(() => {
     if (!active) {
       setSkeleton(null);
+      if (lastFaceKeyRef.current !== 'none') {
+        lastFaceKeyRef.current = 'none';
+        faceCallbackRef.current?.(null);
+      }
       return;
     }
     return subscribeSkeletonOverlay((frame) => {
       setSkeleton(frame);
+      const face = frame.face ?? null;
+      const key = face
+        ? `${face.expression}:${face.isQuestion ? 1 : 0}:${face.isNegation ? 1 : 0}`
+        : 'none';
+      if (key !== lastFaceKeyRef.current) {
+        lastFaceKeyRef.current = key;
+        faceCallbackRef.current?.(face);
+      }
     });
   }, [active]);
 

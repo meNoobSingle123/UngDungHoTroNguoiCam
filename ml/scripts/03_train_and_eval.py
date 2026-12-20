@@ -285,31 +285,46 @@ def _save_dashboard_png(
     axes[0, 2].grid(True, alpha=0.3)
     axes[0, 2].legend()
 
-    # Confusion matrix heatmap
-    im = axes[1, 0].imshow(cm, cmap="Blues")
-    axes[1, 0].set_title("4. Confusion Matrix (Tap Test Nguoi La)")
-    axes[1, 0].set_xticks(range(len(active_labels)))
-    axes[1, 0].set_xticklabels(active_labels, rotation=45, ha="right", fontsize=8)
-    axes[1, 0].set_yticks(range(len(active_labels)))
-    axes[1, 0].set_yticklabels(active_labels, fontsize=8)
-    thresh = cm.max() * 0.5 if cm.size > 0 else 0
-    for i in range(cm.shape[0]):
-        for j in range(cm.shape[1]):
-            if cm[i, j] > 0:
+    # Confusion matrix heatmap (cap to top-25 most frequent classes when >40 classes so 450-word runs never stall matplotlib)
+    if cm.shape[0] > 40:
+        row_totals = cm.sum(axis=1)
+        top_idx = np.argsort(-row_totals)[:25]
+        cm_plot = cm[np.ix_(top_idx, top_idx)]
+        cm_labels = [active_labels[int(k)] for k in top_idx]
+        cm_title = f"4. Confusion Matrix (Top 25/{len(active_labels)} lop)"
+    else:
+        cm_plot = cm
+        cm_labels = list(active_labels)
+        cm_title = "4. Confusion Matrix (Tap Test Nguoi La)"
+    im = axes[1, 0].imshow(cm_plot, cmap="Blues")
+    axes[1, 0].set_title(cm_title)
+    axes[1, 0].set_xticks(range(len(cm_labels)))
+    axes[1, 0].set_xticklabels(cm_labels, rotation=45, ha="right", fontsize=7)
+    axes[1, 0].set_yticks(range(len(cm_labels)))
+    axes[1, 0].set_yticklabels(cm_labels, fontsize=7)
+    thresh = cm_plot.max() * 0.5 if cm_plot.size > 0 else 0
+    for i in range(cm_plot.shape[0]):
+        for j in range(cm_plot.shape[1]):
+            if cm_plot[i, j] > 0:
                 axes[1, 0].text(
                     j,
                     i,
-                    str(cm[i, j]),
+                    str(cm_plot[i, j]),
                     ha="center",
                     va="center",
-                    color="white" if cm[i, j] > thresh else "black",
-                    fontsize=8,
+                    color="white" if cm_plot[i, j] > thresh else "black",
+                    fontsize=7,
                 )
     fig.colorbar(im, ax=axes[1, 0], fraction=0.046, pad=0.04)
 
-    # Per-word bar chart
-    words_sorted = [r["word"] for r in per_word_rows]
-    accs_sorted = [r["accuracy"] * 100 for r in per_word_rows]
+    # Per-word bar chart (show top-15 strongest + bottom-15 weakest when >40 words)
+    plot_word_rows = (
+        list(per_word_rows[:15]) + list(per_word_rows[-15:])
+        if len(per_word_rows) > 40
+        else list(per_word_rows)
+    )
+    words_sorted = [r["word"] for r in plot_word_rows]
+    accs_sorted = [r["accuracy"] * 100 for r in plot_word_rows]
     colors = [
         "#16A34A" if a >= 95 else ("#2563EB" if a >= target_acc * 100 else ("#F59E0B" if a >= 85 else "#DC2626"))
         for a in accs_sorted
@@ -318,7 +333,9 @@ def _save_dashboard_png(
     axes[1, 1].axvline(target_acc * 100, color="navy", linestyle="--", label=f"Bat tu ({target_acc:.0%})")
     axes[1, 1].axvline(95, color="green", linestyle=":", label="95%")
     axes[1, 1].set_xlim(0, 105)
-    axes[1, 1].set_title("5. Do chinh xac tung tu (Manh -> Yeu)")
+    axes[1, 1].set_title(
+        f"5. Top 15 Manh & 15 Yeu ({len(per_word_rows)} tu)" if len(per_word_rows) > 40 else "5. Do chinh xac tung tu (Manh -> Yeu)"
+    )
     axes[1, 1].set_xlabel("Accuracy (%)")
     axes[1, 1].grid(True, axis="x", alpha=0.3)
     axes[1, 1].legend()
@@ -1289,15 +1306,24 @@ def _expand_train_with_augment(
     augment_factor: int,
     seed: int,
 ) -> tuple[np.ndarray, np.ndarray]:
+    """Pre-allocate a single contiguous array so 450-word augmentation never doubles peak RAM."""
     rng = np.random.default_rng(seed)
-    aug_X = [X_train_base]
-    aug_y = [y_train_base]
-    for _ in range(max(0, augment_factor)):
-        aug_X.append(
-            np.stack([augment_sequence_262(seq, rng, allow_mirror=True) for seq in X_train_base], axis=0)
-        )
-        aug_y.append(y_train_base)
-    return np.concatenate(aug_X, axis=0), np.concatenate(aug_y, axis=0)
+    n_base = int(len(X_train_base))
+    k_aug = max(0, int(augment_factor))
+    if k_aug == 0 or n_base == 0:
+        return np.asarray(X_train_base, dtype=np.float32).copy(), np.asarray(y_train_base, dtype=np.int64).copy()
+
+    out_X = np.empty((n_base * (1 + k_aug), *X_train_base.shape[1:]), dtype=np.float32)
+    out_y = np.empty((n_base * (1 + k_aug),), dtype=np.int64)
+    out_X[:n_base] = X_train_base
+    out_y[:n_base] = y_train_base
+    offset = n_base
+    for _ in range(k_aug):
+        for i in range(n_base):
+            out_X[offset + i] = augment_sequence_262(X_train_base[i], rng, allow_mirror=True)
+        out_y[offset : offset + n_base] = y_train_base
+        offset += n_base
+    return out_X, out_y
 
 
 def _compute_balanced_class_weights(
@@ -1384,6 +1410,12 @@ def _train_single_backbone(
     import tensorflow as tf
     from sklearn.metrics import confusion_matrix, f1_score
 
+    for gpu in tf.config.list_physical_devices("GPU"):
+        try:
+            tf.config.experimental.set_memory_growth(gpu, True)
+        except Exception:
+            pass
+
     tf.keras.utils.set_random_seed(seed)
     t0 = time.perf_counter()
 
@@ -1399,18 +1431,25 @@ def _train_single_backbone(
     )
 
     num_classes = len(labels)
-    y_train_oh = tf.keras.utils.to_categorical(y_train, num_classes=num_classes)
-    y_val_oh = tf.keras.utils.to_categorical(y_val, num_classes=num_classes)
+    y_val_oh = tf.keras.utils.to_categorical(y_val, num_classes=num_classes).astype(np.float32)
     sample_weight = np.array([class_weight[int(yi)] for yi in y_train], dtype=np.float32)
-    X_fit, y_fit_oh, sample_weight = _apply_temporal_mixup(
-        X_train=X_train,
-        y_train_oh=y_train_oh,
-        sample_weight=sample_weight,
-        y_train_int=y_train,
-        none_idx=none_idx,
-        mixup_ratio=mixup_ratio,
-        seed=seed,
-    )
+    # Large datasets (>800 MB, e.g. 210–450 words): stream batches + on-the-fly batch Mixup (zero multi-GB X_fit copy!)
+    use_streaming_seq = int(X_train.nbytes) > 800_000_000
+    X_fit: np.ndarray | None = None
+    y_fit_oh: np.ndarray | None = None
+    w_fit: np.ndarray = sample_weight
+    if not use_streaming_seq:
+        y_train_oh = tf.keras.utils.to_categorical(y_train, num_classes=num_classes).astype(np.float32)
+        X_fit, y_fit_oh, w_fit = _apply_temporal_mixup(
+            X_train=X_train,
+            y_train_oh=y_train_oh,
+            sample_weight=sample_weight,
+            y_train_int=y_train,
+            none_idx=none_idx,
+            mixup_ratio=mixup_ratio,
+            seed=seed,
+        )
+        del y_train_oh
 
     model = build_vsl_temporal_model(
         num_classes=num_classes,
@@ -1482,30 +1521,104 @@ def _train_single_backbone(
         ),
     ]
 
-    hist = model.fit(
-        X_fit,
-        y_fit_oh,
-        sample_weight=sample_weight,
-        validation_data=(X_val, y_val_oh),
-        epochs=epochs,
-        batch_size=batch_size,
-        callbacks=callbacks,
-        verbose=verbose,
-    )
+    # Zero-copy streaming Sequence with fresh per-batch one-hot & on-the-fly temporal Mixup
+    # Prevents multi-GB RAM spikes & TensorFlow's 2 GiB protobuf limit on 210–450 word vocabularies.
+    class _WeightedBatchSequence(tf.keras.utils.Sequence):
+        def __init__(
+            self,
+            x_arr: np.ndarray,
+            y_int_arr: np.ndarray,
+            w_arr: np.ndarray,
+            n_classes: int,
+            bs: int,
+            rng_seed: int,
+            mixup_prob: float = 0.0,
+            none_class_idx: int = 0,
+        ) -> None:
+            super().__init__()
+            self.x = x_arr
+            self.y_int = y_int_arr
+            self.w = w_arr
+            self.n_classes = int(n_classes)
+            self.bs = int(bs)
+            self.mixup_prob = float(max(0.0, min(0.5, mixup_prob)))
+            self.none_class_idx = int(none_class_idx)
+            self.rng = np.random.default_rng(rng_seed)
+            self.indices = np.arange(len(x_arr), dtype=np.int64)
+            self.rng.shuffle(self.indices)
+
+        def __len__(self) -> int:
+            return int(np.ceil(len(self.x) / float(self.bs)))
+
+        def __getitem__(self, idx: int) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+            batch_idx = self.indices[idx * self.bs : (idx + 1) * self.bs]
+            xb = np.array(self.x[batch_idx], dtype=np.float32, copy=True)
+            yi = self.y_int[batch_idx]
+            wb = np.array(self.w[batch_idx], dtype=np.float32, copy=True)
+            yb = np.zeros((len(batch_idx), self.n_classes), dtype=np.float32)
+            yb[np.arange(len(batch_idx)), yi] = 1.0
+
+            if self.mixup_prob > 0.0:
+                sign_pos = np.flatnonzero(yi != self.none_class_idx)
+                n_mix = int(round(len(sign_pos) * self.mixup_prob))
+                if len(sign_pos) >= 2 and n_mix >= 1:
+                    pick_a = self.rng.choice(sign_pos, size=n_mix, replace=False)
+                    pick_b = self.rng.choice(sign_pos, size=n_mix, replace=True)
+                    lam = self.rng.beta(0.3, 0.3, size=(n_mix, 1)).astype(np.float32)
+                    lam = np.maximum(lam, 1.0 - lam)
+                    flags_a = xb[pick_a, :, 258:262].copy()
+                    xb[pick_a] = lam[:, :, None] * xb[pick_a] + (1.0 - lam[:, :, None]) * xb[pick_b]
+                    xb[pick_a, :, 258:262] = flags_a
+                    yb[pick_a] = lam * yb[pick_a] + (1.0 - lam) * yb[pick_b]
+                    wb[pick_a] = lam[:, 0] * wb[pick_a] + (1.0 - lam[:, 0]) * wb[pick_b]
+            return xb, yb, wb
+
+        def on_epoch_end(self) -> None:
+            self.rng.shuffle(self.indices)
+
+    if use_streaming_seq:
+        train_seq = _WeightedBatchSequence(
+            X_train,
+            y_train,
+            sample_weight,
+            n_classes=num_classes,
+            bs=batch_size,
+            rng_seed=seed,
+            mixup_prob=mixup_ratio,
+            none_class_idx=none_idx,
+        )
+        hist = model.fit(
+            train_seq,
+            validation_data=(X_val, y_val_oh),
+            epochs=epochs,
+            callbacks=callbacks,
+            verbose=verbose,
+        )
+    else:
+        hist = model.fit(
+            X_fit,
+            y_fit_oh,
+            sample_weight=w_fit,
+            validation_data=(X_val, y_val_oh),
+            epochs=epochs,
+            batch_size=batch_size,
+            callbacks=callbacks,
+            verbose=verbose,
+        )
 
     # Compare best raw checkpoint vs EMA weights on Validation NLL and keep strictly better weights
     if best_cb.ema_weights is not None and best_cb.best_weights is not None:
-        raw_eval = model.evaluate(X_val, y_val_oh, verbose=0)
+        raw_eval = model.evaluate(X_val, y_val_oh, batch_size=128, verbose=0)
         raw_val_loss = float(raw_eval[0]) if isinstance(raw_eval, (list, tuple)) else float(raw_eval)
         model.set_weights(best_cb.ema_weights)
-        ema_eval = model.evaluate(X_val, y_val_oh, verbose=0)
+        ema_eval = model.evaluate(X_val, y_val_oh, batch_size=128, verbose=0)
         ema_val_loss = float(ema_eval[0]) if isinstance(ema_eval, (list, tuple)) else float(ema_eval)
         if not (np.isfinite(ema_val_loss) and ema_val_loss < raw_val_loss):
             model.set_weights(best_cb.best_weights)
         else:
             model.save(str(best_keras))
 
-    val_raw_logits = compute_masked_active_logits(model.predict(X_val, verbose=0), active_idx)
+    val_raw_logits = compute_masked_active_logits(model.predict(X_val, batch_size=128, verbose=0), active_idx)
     active_mask = np.isin(np.arange(len(labels)), active_idx)
     temperature = fit_temperature_scaling(val_raw_logits, y_val, active_mask=active_mask)
 
@@ -1520,7 +1633,7 @@ def _train_single_backbone(
     )
     latency = _measure_tflite_latency(tflite_path, X_test[0])
 
-    test_raw_logits = compute_masked_active_logits(model.predict(X_test, verbose=0), active_idx)
+    test_raw_logits = compute_masked_active_logits(model.predict(X_test, batch_size=128, verbose=0), active_idx)
     test_probs = softmax_logits(test_raw_logits, temperature=temperature)
     test_pred = np.argmax(test_probs, axis=-1)
 
@@ -1557,7 +1670,7 @@ def _train_single_backbone(
 
     # Real-world stress test (tilt, low FPS, jitter, 1-hand resting-hand dropout)
     if X_stress_test is not None and len(X_stress_test) == len(y_test):
-        stress_raw = compute_masked_active_logits(model.predict(X_stress_test, verbose=0), active_idx)
+        stress_raw = compute_masked_active_logits(model.predict(X_stress_test, batch_size=128, verbose=0), active_idx)
         stress_probs = softmax_logits(stress_raw, temperature=temperature)
         stress_pred = np.argmax(stress_probs, axis=-1)
         stress_acc = float(np.mean(stress_pred == y_test))
@@ -1621,7 +1734,7 @@ def _train_single_backbone(
         "tflitePath": tflite_path,
         "kerasPath": best_keras,
     }
-    del model
+    del X_fit, y_fit_oh, y_val_oh, sample_weight, model
     tf.keras.backend.clear_session()
     gc.collect()
     return result
@@ -1689,6 +1802,16 @@ def main() -> None:
     X_val, y_val = X[va_idx], y[va_idx]
     X_test, y_test = X[te_idx], y[te_idx]
     test_signers = signers[te_idx]
+    total_kept_n = int(len(X))
+    train_signer_cnt = len(set(signers[tr_idx].tolist()))
+    val_signer_cnt = len(set(signers[va_idx].tolist()))
+
+    # Release full-dataset raw buffers early when GroupKFold CV is disabled (saves 2-3 GB RAM on 450 words)
+    data.close()
+    del data, X_all, y_all, signers_all, clip_ids_all, split_hints_all, brightness_all, hand_rates_all, durations_all
+    if args.k_folds < 3 or not split_meta["groupKFoldEligible"]:
+        del X, y
+    gc.collect()
 
     print("==================== 1. BANG KIEM TRA DU LIEU ====================")
     print(f"Che do chia tap: {split_meta['splitMode']} | Tu da train: {len(trained_active_idx)}/{len(active_idx)}")
@@ -1701,15 +1824,20 @@ def main() -> None:
     _print_table(
         ["Tap du lieu", "So mau goc", "So nhom/nguoi ky", "Ty le mau"],
         [
-            ["Train (goc)", str(len(X_train_base)), str(len(set(signers[tr_idx].tolist()))), f"{len(X_train_base)/len(X):.1%}"],
-            ["Validation", str(len(X_val)), str(len(set(signers[va_idx].tolist()))), f"{len(X_val)/len(X):.1%}"],
-            ["Test (co dinh)", str(len(X_test)), str(len(set(test_signers.tolist()))), f"{len(X_test)/len(X):.1%}"],
+            ["Train (goc)", str(len(X_train_base)), str(train_signer_cnt), f"{len(X_train_base)/total_kept_n:.1%}"],
+            ["Validation", str(len(X_val)), str(val_signer_cnt), f"{len(X_val)/total_kept_n:.1%}"],
+            ["Test (co dinh)", str(len(X_test)), str(len(set(test_signers.tolist()))), f"{len(X_test)/total_kept_n:.1%}"],
         ],
     )
 
     X_train, y_train = _expand_train_with_augment(X_train_base, y_train_base, args.augment_factor, args.seed)
     none_idx = labels.index("none")
-    if args.hard_none_count > 0 and none_idx in trained_set:
+    test_clip_ids = clip_ids_keep[te_idx] if clip_ids_keep is not None else None
+    test_brightness = brightness_keep[te_idx] if brightness_keep is not None else None
+    test_hand_rates = hand_rates_keep[te_idx] if hand_rates_keep is not None else None
+    test_durations = durations_keep[te_idx] if durations_keep is not None else None
+
+    if args.hard_none_count > 0:
         X_hard_none, y_hard_none = synthesize_hard_none_samples(
             X_train_base,
             y_train_base,
@@ -1717,11 +1845,59 @@ def main() -> None:
             target_count=args.hard_none_count,
             seed=args.seed + 99,
         )
+        del X_train_base, y_train_base
+        gc.collect()
         if len(X_hard_none) > 0:
             X_train = np.concatenate([X_train, X_hard_none], axis=0)
             y_train = np.concatenate([y_train, y_hard_none], axis=0)
+            del X_hard_none, y_hard_none
+            gc.collect()
+            if none_idx not in trained_set:
+                trained_active_idx = sorted([none_idx, *trained_active_idx])
+                trained_set = set(trained_active_idx)
+                trained_labels = [labels[i] for i in trained_active_idx]
+                untrained_words = [labels[i] for i in active_idx if i not in trained_set]
+    else:
+        del X_train_base, y_train_base
+        gc.collect()
+
+    if args.hard_none_count > 0:
+
+        # When training 100% of VSL400 (all ~399 Southern glosses -> 0 OOV glosses left),
+        # synthesize split-isolated Val/Test `none` samples strictly from Val/Test poses (zero leakage).
+        if int(np.sum(y_val == none_idx)) < 20 and len(X_val) > 0:
+            val_none_n = max(120, min(400, args.hard_none_count // 8))
+            Xv_none, yv_none = synthesize_hard_none_samples(
+                X_val, y_val, none_index=none_idx, target_count=val_none_n, seed=args.seed + 199
+            )
+            if len(Xv_none) > 0:
+                X_val = np.concatenate([X_val, Xv_none], axis=0)
+                y_val = np.concatenate([y_val, yv_none], axis=0)
+
+        if int(np.sum(y_test == none_idx)) < 20 and len(X_test) > 0:
+            test_none_n = max(160, min(500, args.hard_none_count // 6))
+            Xt_none, yt_none = synthesize_hard_none_samples(
+                X_test, y_test, none_index=none_idx, target_count=test_none_n, seed=args.seed + 299
+            )
+            if len(Xt_none) > 0:
+                n_add = len(Xt_none)
+                X_test = np.concatenate([X_test, Xt_none], axis=0)
+                y_test = np.concatenate([y_test, yt_none], axis=0)
+                test_signers = np.concatenate([test_signers, np.full(n_add, "synth_none_test", dtype=str)])
+                if test_clip_ids is not None:
+                    test_clip_ids = np.concatenate(
+                        [test_clip_ids, np.array([f"synth_none_test/{i:04d}" for i in range(n_add)], dtype=str)]
+                    )
+                if test_brightness is not None:
+                    med_luma = float(np.median(test_brightness)) if len(test_brightness) else 120.0
+                    test_brightness = np.concatenate([test_brightness, np.full(n_add, med_luma, dtype=np.float32)])
+                if test_hand_rates is not None:
+                    test_hand_rates = np.concatenate([test_hand_rates, np.zeros(n_add, dtype=np.float32)])
+                if test_durations is not None:
+                    test_durations = np.concatenate([test_durations, np.ones(n_add, dtype=np.float32)])
     print(
         f"Sau augment x{args.augment_factor} + hard-none ({args.hard_none_count}): Train={len(X_train)} mau | "
+        f"Val={len(X_val)} (none={int(np.sum(y_val == none_idx))}) | Test={len(X_test)} (none={int(np.sum(y_test == none_idx))}) | "
         f"Trained={len(trained_active_idx)}/{len(active_idx)} ({args.stage})"
     )
 
@@ -1737,8 +1913,12 @@ def main() -> None:
     else:
         backbones_to_run = [args.backbone]
 
-    golden_pool = min(max(24, len(X_test)), len(X_test) + len(X_val))
-    X_gold_src = np.concatenate([X_test, X_val], axis=0)[:golden_pool]
+    gold_candidates = np.concatenate([X_test, X_val], axis=0)
+    if len(gold_candidates) <= 64:
+        X_gold_src = gold_candidates
+    else:
+        pick_g = np.linspace(0, len(gold_candidates) - 1, 64, dtype=int)
+        X_gold_src = gold_candidates[pick_g]
     X_stress_test = _build_stress_test_set(X_test, seed=args.seed)
 
     results = []
@@ -1879,7 +2059,6 @@ def main() -> None:
         ],
     )
 
-    test_brightness = brightness_keep[te_idx] if brightness_keep is not None else None
     lighting_stats = _compute_lighting_breakdown(y_test, best["testPred"], test_brightness)
     if lighting_stats:
         print("\n==================== 4. DO CHINH XAC THEO ANH SANG ====================")
@@ -1909,10 +2088,10 @@ def main() -> None:
         probs=best["testProbs"],
         labels=labels,
         test_signers=test_signers,
-        clip_ids=clip_ids_keep[te_idx] if clip_ids_keep is not None else None,
+        clip_ids=test_clip_ids,
         brightness=test_brightness,
-        hand_rates=hand_rates_keep[te_idx] if hand_rates_keep is not None else None,
-        durations=durations_keep[te_idx] if durations_keep is not None else None,
+        hand_rates=test_hand_rates,
+        durations=test_durations,
     )
     if misclassified:
         print(f"\n==================== 7. CAC CLIP BI DOAN SAI ({len(misclassified)}) ====================")

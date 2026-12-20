@@ -35,6 +35,64 @@ const FULL_BODY_BONE_PAIRS: ReadonlyArray<readonly [number, number]> = [
   [8, 10], [10, 12], // right arm
 ];
 
+// 24-point FaceLandmarker expressive contour:
+// [0..3] left brow, [4..7] right brow, [8..11] left eye, [12..15] right eye, [16..23] outer lips
+const FACE_CONTOUR_PAIRS: ReadonlyArray<readonly [number, number]> = [
+  [0, 1], [1, 2], [2, 3], // left eyebrow
+  [4, 5], [5, 6], [6, 7], // right eyebrow
+  [8, 9], [9, 10], [10, 11], [11, 8], // left eye
+  [12, 13], [13, 14], [14, 15], [15, 12], // right eye
+  [16, 17], [17, 18], [18, 19], [19, 20], [20, 21], [21, 22], [22, 23], [23, 16], // lips
+];
+
+function faceContourColor(expr: string | undefined, isNegation: boolean): string {
+  if (isNegation) return 'rgba(248, 113, 113, 0.88)';
+  if (expr === 'happy') return 'rgba(74, 222, 128, 0.88)';
+  if (expr === 'tense') return 'rgba(251, 113, 133, 0.90)';
+  if (expr === 'question') return 'rgba(250, 204, 21, 0.92)';
+  if (expr === 'surprised') return 'rgba(56, 189, 248, 0.90)';
+  return 'rgba(253, 224, 71, 0.70)';
+}
+
+function renderFaceContour(
+  ptsFlat: readonly number[] | null | undefined,
+  viewW: number,
+  viewH: number,
+  imgW: number,
+  imgH: number,
+  mirrorX: boolean,
+  rotationOffsetDeg: number,
+  strokeColor: string
+): React.ReactNode {
+  if (!ptsFlat || ptsFlat.length < 48) return null;
+  const pts: Array<Point2D | null> = [];
+  for (let i = 0; i < 24; i += 1) {
+    pts.push(
+      mapNormalizedPoint(
+        ptsFlat[i * 2],
+        ptsFlat[i * 2 + 1],
+        viewW,
+        viewH,
+        imgW,
+        imgH,
+        mirrorX,
+        rotationOffsetDeg
+      )
+    );
+  }
+  return (
+    <React.Fragment key="face-mesh-contour">
+      {FACE_CONTOUR_PAIRS.map(([i, j]) => {
+        const pa = pts[i];
+        const pb = pts[j];
+        if (!pa || !pb) return null;
+        const isBrowOrLip = i <= 7 || i >= 16;
+        return renderSegment(`fc-${i}-${j}`, pa, pb, strokeColor, isBrowOrLip ? 2.0 : 1.4);
+      })}
+    </React.Fragment>
+  );
+}
+
 export interface HandPoseSkeletonOverlayProps {
   skeleton: RecognizerSkeletonFrame | null;
   active: boolean;
@@ -333,9 +391,10 @@ export const HandPoseSkeletonOverlay = React.memo(function HandPoseSkeletonOverl
       }
     }
     const bodyPairs = isFullFaceLayout ? FULL_BODY_BONE_PAIRS : LEGACY_POSE_BONE_PAIRS;
+    const hasDetailedFace = Boolean(skeleton.face?.faceContour && skeleton.face.faceContour.length >= 48);
     poseNodes = (
       <>
-        {isFullFaceLayout
+        {isFullFaceLayout && !hasDetailedFace
           ? FULL_FACE_BONE_PAIRS.map(([a, b]) => {
               const pa = mappedPose[a];
               const pb = mappedPose[b];
@@ -352,6 +411,7 @@ export const HandPoseSkeletonOverlay = React.memo(function HandPoseSkeletonOverl
         {mappedPose.map((pt, idx) => {
           if (!pt) return null;
           const isFacePoint = isFullFaceLayout ? idx <= 6 : idx === 0;
+          if (hasDetailedFace && isFacePoint) return null;
           const isNose = idx === 0;
           const dotSize = isNose ? 7 : isFacePoint ? 6 : 8;
           return (
@@ -382,6 +442,16 @@ export const HandPoseSkeletonOverlay = React.memo(function HandPoseSkeletonOverl
       {size.width > 0 && size.height > 0 && skeleton ? (
         <>
           {poseNodes}
+          {renderFaceContour(
+            skeleton.face?.faceContour,
+            size.width,
+            size.height,
+            skeleton.imgWidth,
+            skeleton.imgHeight,
+            mirrorX,
+            rotationOffsetDeg,
+            faceContourColor(skeleton.face?.expression, Boolean(skeleton.face?.isNegation))
+          )}
           {renderHand(
             'lh',
             skeleton.leftHand,
@@ -425,7 +495,7 @@ const styles = StyleSheet.create({
   lowLightPill: {
     position: 'absolute',
     alignSelf: 'center',
-    top: 112,
+    top: 64,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,

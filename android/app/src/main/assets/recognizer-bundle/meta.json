@@ -1,9 +1,9 @@
 {
-  "version": "2.1.0-south45-v1",
-  "preprocessVersion": "vsl-hcm-262-v1",
+  "version": "3.0.0-south450-v1",
+  "preprocessVersion": "vsl-hcm-310-v2",
   "windowMs": 1000,
   "steps": 30,
-  "features": 262,
+  "features": 310,
   "threshold": 0.8,
   "margin": 0.2,
   "minHoldMs": 500,
@@ -22,7 +22,7 @@
     {
       "id": "xin_loi",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 0.9286
     },
     {
       "id": "toi",
@@ -31,23 +31,23 @@
     },
     {
       "id": "cho",
-      "enabled": false,
-      "valAcc": 0.8125
+      "enabled": true,
+      "valAcc": 0.9375
     },
     {
       "id": "co",
       "enabled": true,
-      "valAcc": 0.9167
+      "valAcc": 1.0
     },
     {
       "id": "khong_can",
-      "enabled": true,
-      "valAcc": 0.9167
+      "enabled": false,
+      "valAcc": 0.6667
     },
     {
       "id": "muon",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 0.9375
     },
     {
       "id": "an",
@@ -57,17 +57,17 @@
     {
       "id": "uong",
       "enabled": true,
-      "valAcc": 0.9231
+      "valAcc": 1.0
     },
     {
       "id": "nuoc",
-      "enabled": false,
-      "valAcc": 0.8333
+      "enabled": true,
+      "valAcc": 0.9167
     },
     {
       "id": "mua",
-      "enabled": true,
-      "valAcc": 1.0
+      "enabled": false,
+      "valAcc": 0.5
     },
     {
       "id": "can",
@@ -76,8 +76,8 @@
     },
     {
       "id": "pho",
-      "enabled": false,
-      "valAcc": 0.8182
+      "enabled": true,
+      "valAcc": 1.0
     },
     {
       "id": "dau",
@@ -97,12 +97,12 @@
     {
       "id": "di",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 0.9412
     },
     {
       "id": "nha",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 0.9474
     },
     {
       "id": "benh_vien",
@@ -117,7 +117,7 @@
     {
       "id": "tu_choi",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 0.9286
     },
     {
       "id": "dung",
@@ -142,12 +142,12 @@
     {
       "id": "me",
       "enabled": true,
-      "valAcc": 0.9091
+      "valAcc": 1.0
     },
     {
       "id": "em",
       "enabled": true,
-      "valAcc": 0.9412
+      "valAcc": 1.0
     },
     {
       "id": "kham_benh",
@@ -162,7 +162,7 @@
     {
       "id": "nghi_ngoi",
       "enabled": false,
-      "valAcc": 0.7647
+      "valAcc": 0.8235
     },
     {
       "id": "ngu",
@@ -176,18 +176,18 @@
     },
     {
       "id": "rua_tay",
-      "enabled": true,
-      "valAcc": 0.9375
+      "enabled": false,
+      "valAcc": 0.8125
     },
     {
       "id": "lam_viec",
-      "enabled": true,
-      "valAcc": 0.9375
+      "enabled": false,
+      "valAcc": 0.8125
     },
     {
       "id": "truong_hoc",
       "enabled": true,
-      "valAcc": 0.9412
+      "valAcc": 1.0
     },
     {
       "id": "nha_tro",
@@ -197,7 +197,7 @@
     {
       "id": "taxi",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 0.9333
     },
     {
       "id": "o_to",
@@ -211,8 +211,8 @@
     },
     {
       "id": "thich",
-      "enabled": true,
-      "valAcc": 0.9375
+      "enabled": false,
+      "valAcc": 0.75
     },
     {
       "id": "ghet",
@@ -221,8 +221,8 @@
     },
     {
       "id": "bay_gio",
-      "enabled": true,
-      "valAcc": 1.0
+      "enabled": false,
+      "valAcc": 0.6667
     },
     {
       "id": "nhanh",
@@ -231,6 +231,2031 @@
     },
     {
       "id": "dien_thoai",
+      "enabled": true,
+      "valAcc": 0.9
+    },
+    {
+      "id": "de",
+      "enabled": false,
+      "valAcc": 0.8421
+    },
+    {
+      "id": "nang",
+      "enabled": true,
+      "valAcc": 0.9474
+    },
+    {
+      "id": "mua_he",
+      "enabled": false,
+      "valAcc": 0.7895
+    },
+    {
+      "id": "chay",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "ngay",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "nang_2",
+      "enabled": true,
+      "valAcc": 0.9412
+    },
+    {
+      "id": "uot",
+      "enabled": false,
+      "valAcc": 0.7647
+    },
+    {
+      "id": "khoc",
+      "enabled": false,
+      "valAcc": 0.6875
+    },
+    {
+      "id": "nhe",
+      "enabled": false,
+      "valAcc": 0.5882
+    },
+    {
+      "id": "anh",
+      "enabled": false,
+      "valAcc": 0.8824
+    },
+    {
+      "id": "thom",
+      "enabled": false,
+      "valAcc": 0.875
+    },
+    {
+      "id": "chi",
+      "enabled": false,
+      "valAcc": 0.6875
+    },
+    {
+      "id": "giuong",
+      "enabled": true,
+      "valAcc": 0.9375
+    },
+    {
+      "id": "nghe_nghiep",
+      "enabled": false,
+      "valAcc": 0.875
+    },
+    {
+      "id": "lanh",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "co_2",
+      "enabled": false,
+      "valAcc": 0.7857
+    },
+    {
+      "id": "xoi",
+      "enabled": false,
+      "valAcc": 0.6667
+    },
+    {
+      "id": "quat_dung",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "may_giat",
+      "enabled": true,
+      "valAcc": 0.9333
+    },
+    {
+      "id": "hep",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "con_heo",
+      "enabled": false,
+      "valAcc": 0.8
+    },
+    {
+      "id": "thu_vi",
+      "enabled": false,
+      "valAcc": 0.6
+    },
+    {
+      "id": "ngay_nha_giao_viet_nam",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "mau_vang",
+      "enabled": false,
+      "valAcc": 0.8667
+    },
+    {
+      "id": "hat",
+      "enabled": false,
+      "valAcc": 0.8667
+    },
+    {
+      "id": "do",
+      "enabled": false,
+      "valAcc": 0.3333
+    },
+    {
+      "id": "cai_den",
+      "enabled": false,
+      "valAcc": 0.8667
+    },
+    {
+      "id": "chu_nhat",
+      "enabled": false,
+      "valAcc": 0.8
+    },
+    {
+      "id": "bo",
+      "enabled": true,
+      "valAcc": 0.9333
+    },
+    {
+      "id": "dep_nguoi",
+      "enabled": false,
+      "valAcc": 0.8571
+    },
+    {
+      "id": "tinh",
+      "enabled": false,
+      "valAcc": 0.8571
+    },
+    {
+      "id": "tivi",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "noi",
+      "enabled": false,
+      "valAcc": 0.8462
+    },
+    {
+      "id": "mua_dong",
+      "enabled": true,
+      "valAcc": 0.9286
+    },
+    {
+      "id": "may_dieu_hoa",
+      "enabled": true,
+      "valAcc": 0.9286
+    },
+    {
+      "id": "mau_nau",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "di_2",
+      "enabled": true,
+      "valAcc": 0.9286
+    },
+    {
+      "id": "cai_ban",
+      "enabled": false,
+      "valAcc": 0.8571
+    },
+    {
+      "id": "chu_y",
+      "enabled": false,
+      "valAcc": 0.5714
+    },
+    {
+      "id": "tau_hoa",
+      "enabled": true,
+      "valAcc": 0.9286
+    },
+    {
+      "id": "tiep_tuc",
+      "enabled": false,
+      "valAcc": 0.8571
+    },
+    {
+      "id": "nen",
+      "enabled": false,
+      "valAcc": 0.7857
+    },
+    {
+      "id": "dai",
+      "enabled": false,
+      "valAcc": 0.8571
+    },
+    {
+      "id": "cua_so",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "chau",
+      "enabled": true,
+      "valAcc": 0.9286
+    },
+    {
+      "id": "xem",
+      "enabled": false,
+      "valAcc": 0.7857
+    },
+    {
+      "id": "thu_sau",
+      "enabled": false,
+      "valAcc": 0.7143
+    },
+    {
+      "id": "nhat",
+      "enabled": false,
+      "valAcc": 0.5
+    },
+    {
+      "id": "mua_thu",
+      "enabled": true,
+      "valAcc": 0.9286
+    },
+    {
+      "id": "goi_dau",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "gio",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "bac",
+      "enabled": false,
+      "valAcc": 0.8462
+    },
+    {
+      "id": "noi_com_dien",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "ngot",
+      "enabled": false,
+      "valAcc": 0.8571
+    },
+    {
+      "id": "ngay_quoc_te_phu_nu",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "ho_hang",
+      "enabled": true,
+      "valAcc": 0.9286
+    },
+    {
+      "id": "giau",
+      "enabled": false,
+      "valAcc": 0.8571
+    },
+    {
+      "id": "cau",
+      "enabled": false,
+      "valAcc": 0.7857
+    },
+    {
+      "id": "cai_noi",
+      "enabled": true,
+      "valAcc": 0.9231
+    },
+    {
+      "id": "cai_chao",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "banh_tet",
+      "enabled": false,
+      "valAcc": 0.6429
+    },
+    {
+      "id": "banh_chung",
+      "enabled": true,
+      "valAcc": 0.9286
+    },
+    {
+      "id": "tu_lanh",
+      "enabled": true,
+      "valAcc": 0.9286
+    },
+    {
+      "id": "truong_dai_hoc",
+      "enabled": true,
+      "valAcc": 0.9231
+    },
+    {
+      "id": "cai_cua",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "do_dung",
+      "enabled": false,
+      "valAcc": 0.6923
+    },
+    {
+      "id": "ong_noi",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "tuong",
+      "enabled": true,
+      "valAcc": 0.9231
+    },
+    {
+      "id": "som",
+      "enabled": false,
+      "valAcc": 0.8462
+    },
+    {
+      "id": "rong",
+      "enabled": true,
+      "valAcc": 0.9231
+    },
+    {
+      "id": "le_tan",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "chu",
+      "enabled": true,
+      "valAcc": 0.9167
+    },
+    {
+      "id": "ba_noi",
+      "enabled": false,
+      "valAcc": 0.6923
+    },
+    {
+      "id": "dong_ho_deo_tay",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "ong_ngoai",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "vo",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "thang_muoi",
+      "enabled": true,
+      "valAcc": 0.9231
+    },
+    {
+      "id": "rap_chieu_phim",
+      "enabled": true,
+      "valAcc": 0.9231
+    },
+    {
+      "id": "ngan",
+      "enabled": true,
+      "valAcc": 0.9231
+    },
+    {
+      "id": "men",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "mua_kho",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "luoi_bieng",
+      "enabled": false,
+      "valAcc": 0.8462
+    },
+    {
+      "id": "cung",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "cai_ghe",
+      "enabled": true,
+      "valAcc": 0.9231
+    },
+    {
+      "id": "choi_co",
+      "enabled": false,
+      "valAcc": 0.8462
+    },
+    {
+      "id": "chia_khoa",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "thanh_pho",
+      "enabled": false,
+      "valAcc": 0.8462
+    },
+    {
+      "id": "phoi_do",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "ngan_hang",
+      "enabled": true,
+      "valAcc": 0.9231
+    },
+    {
+      "id": "khong_nen",
+      "enabled": false,
+      "valAcc": 0.7692
+    },
+    {
+      "id": "ca_si",
+      "enabled": false,
+      "valAcc": 0.6923
+    },
+    {
+      "id": "bong_ro",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "xe_dap",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "thu_hai",
+      "enabled": false,
+      "valAcc": 0.8462
+    },
+    {
+      "id": "thoi_tiet",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "thang_muoi_hai",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "sieu_thi",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "quan_ca_phe",
+      "enabled": false,
+      "valAcc": 0.8333
+    },
+    {
+      "id": "nha_sach",
+      "enabled": true,
+      "valAcc": 0.9231
+    },
+    {
+      "id": "nha_hang",
+      "enabled": false,
+      "valAcc": 0.8333
+    },
+    {
+      "id": "cong_vien",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "con_cho",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "cham_chap",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "but_chi",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "bong_chuyen",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "bao_cao",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "on_ao",
+      "enabled": true,
+      "valAcc": 0.9231
+    },
+    {
+      "id": "vo_2",
+      "enabled": true,
+      "valAcc": 0.9231
+    },
+    {
+      "id": "trung",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "trung_thu",
+      "enabled": true,
+      "valAcc": 0.9231
+    },
+    {
+      "id": "thu_tu",
+      "enabled": false,
+      "valAcc": 0.6923
+    },
+    {
+      "id": "thu_ba",
+      "enabled": false,
+      "valAcc": 0.5385
+    },
+    {
+      "id": "thang_muoi_mot",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "tham_lam",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "qua_man",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "han_quoc",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "hai_huoc",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "cam_trai",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "bun",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "dep_vat",
+      "enabled": true,
+      "valAcc": 0.9167
+    },
+    {
+      "id": "da_cau",
+      "enabled": true,
+      "valAcc": 0.9167
+    },
+    {
+      "id": "trung_quoc",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "thang_hai",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "tham_an",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "nem",
+      "enabled": false,
+      "valAcc": 0.75
+    },
+    {
+      "id": "nhay_day",
+      "enabled": true,
+      "valAcc": 0.9167
+    },
+    {
+      "id": "mem",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "mau_hong",
+      "enabled": false,
+      "valAcc": 0.7273
+    },
+    {
+      "id": "lam_bai_tap",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "laptop",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "keo",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "hay_khen",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "du",
+      "enabled": false,
+      "valAcc": 0.5833
+    },
+    {
+      "id": "cho_2",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "yen_tinh",
+      "enabled": false,
+      "valAcc": 0.8333
+    },
+    {
+      "id": "thoi_gian",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "thuoc_ke",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "thong_minh",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "them",
+      "enabled": false,
+      "valAcc": 0.8333
+    },
+    {
+      "id": "thang_sau",
+      "enabled": true,
+      "valAcc": 0.9167
+    },
+    {
+      "id": "thang_mot",
+      "enabled": false,
+      "valAcc": 0.75
+    },
+    {
+      "id": "sach",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "qua_dia_cau",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "nhat_ban",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "nhay_cao",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "ngoan",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "mua_xuan",
+      "enabled": false,
+      "valAcc": 0.8182
+    },
+    {
+      "id": "mi_goi",
+      "enabled": true,
+      "valAcc": 0.9167
+    },
+    {
+      "id": "khong_cho",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "doi",
+      "enabled": false,
+      "valAcc": 0.8333
+    },
+    {
+      "id": "cong_ty",
+      "enabled": true,
+      "valAcc": 0.9167
+    },
+    {
+      "id": "binh_minh",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "viet_nam",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "tre",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "thu_nam",
+      "enabled": false,
+      "valAcc": 0.5833
+    },
+    {
+      "id": "thang_nam",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "thang_ba",
+      "enabled": true,
+      "valAcc": 0.9167
+    },
+    {
+      "id": "thai_lan",
+      "enabled": true,
+      "valAcc": 0.9167
+    },
+    {
+      "id": "rua_chen",
+      "enabled": true,
+      "valAcc": 0.9167
+    },
+    {
+      "id": "ngay_quoc_te_lao_dong",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "ngheo",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "my",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "mu_bao_hiem",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "may_tinh_cam_tay",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "may_chieu",
+      "enabled": true,
+      "valAcc": 0.9167
+    },
+    {
+      "id": "mau_do",
+      "enabled": true,
+      "valAcc": 0.9167
+    },
+    {
+      "id": "mau_xanh_la_cay",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "mau_tim",
+      "enabled": false,
+      "valAcc": 0.8333
+    },
+    {
+      "id": "hien",
+      "enabled": true,
+      "valAcc": 0.9167
+    },
+    {
+      "id": "goi_dau_2",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "gan",
+      "enabled": true,
+      "valAcc": 0.9167
+    },
+    {
+      "id": "do_2",
+      "enabled": true,
+      "valAcc": 0.9167
+    },
+    {
+      "id": "dien_vien",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "con_rua",
+      "enabled": false,
+      "valAcc": 0.8333
+    },
+    {
+      "id": "bong_da",
+      "enabled": true,
+      "valAcc": 0.9167
+    },
+    {
+      "id": "ban_phim",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "ba_ngoai",
+      "enabled": false,
+      "valAcc": 0.8333
+    },
+    {
+      "id": "xin",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "vang_loi",
+      "enabled": true,
+      "valAcc": 0.9167
+    },
+    {
+      "id": "thu_bay",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "thang_tu",
+      "enabled": false,
+      "valAcc": 0.8333
+    },
+    {
+      "id": "thang_chin",
+      "enabled": false,
+      "valAcc": 0.75
+    },
+    {
+      "id": "thang_bay",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "thang",
+      "enabled": false,
+      "valAcc": 0.8333
+    },
+    {
+      "id": "sua",
+      "enabled": false,
+      "valAcc": 0.8333
+    },
+    {
+      "id": "phut",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "ngui",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "man",
+      "enabled": true,
+      "valAcc": 0.9167
+    },
+    {
+      "id": "mua_2",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "mua_mua",
+      "enabled": true,
+      "valAcc": 0.9167
+    },
+    {
+      "id": "mau_cam",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "lun",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "hu",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "hoang_hon",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "cam_thay",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "con_de",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "chong",
+      "enabled": true,
+      "valAcc": 0.9167
+    },
+    {
+      "id": "chat",
+      "enabled": true,
+      "valAcc": 0.9167
+    },
+    {
+      "id": "chua",
+      "enabled": true,
+      "valAcc": 0.9167
+    },
+    {
+      "id": "but_bi",
+      "enabled": false,
+      "valAcc": 0.8333
+    },
+    {
+      "id": "bong_ban",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "ba_lo",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "om",
+      "enabled": true,
+      "valAcc": 0.9167
+    },
+    {
+      "id": "dat",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "xau_nguoi",
+      "enabled": true,
+      "valAcc": 0.9167
+    },
+    {
+      "id": "xe_may",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "vong_tay",
+      "enabled": true,
+      "valAcc": 0.9167
+    },
+    {
+      "id": "tet_am_lich",
+      "enabled": false,
+      "valAcc": 0.8333
+    },
+    {
+      "id": "tre_2",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "tra",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "thang_tam",
+      "enabled": false,
+      "valAcc": 0.8333
+    },
+    {
+      "id": "thay_doi",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "sach_se",
+      "enabled": false,
+      "valAcc": 0.6667
+    },
+    {
+      "id": "qua_dao",
+      "enabled": false,
+      "valAcc": 0.8333
+    },
+    {
+      "id": "qua_du_du",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "qua_xoai",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "qua_dua",
+      "enabled": true,
+      "valAcc": 0.9167
+    },
+    {
+      "id": "qua_dau",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "qua_bo",
+      "enabled": false,
+      "valAcc": 0.8333
+    },
+    {
+      "id": "nuong",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "mach",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "mua_ban",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "kep_toc",
+      "enabled": false,
+      "valAcc": 0.8182
+    },
+    {
+      "id": "kinh_lup",
+      "enabled": true,
+      "valAcc": 0.9167
+    },
+    {
+      "id": "khong_quen",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "kho",
+      "enabled": false,
+      "valAcc": 0.8333
+    },
+    {
+      "id": "khoe_khoang",
+      "enabled": true,
+      "valAcc": 0.9167
+    },
+    {
+      "id": "kem",
+      "enabled": true,
+      "valAcc": 0.9167
+    },
+    {
+      "id": "goi",
+      "enabled": false,
+      "valAcc": 0.75
+    },
+    {
+      "id": "giay_nhap",
+      "enabled": true,
+      "valAcc": 0.9167
+    },
+    {
+      "id": "giang_sinh",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "giay",
+      "enabled": false,
+      "valAcc": 0.6667
+    },
+    {
+      "id": "dung_lai",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "dung_cu_hoc_tap",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "dung_cam",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "cuc_tay",
+      "enabled": false,
+      "valAcc": 0.8333
+    },
+    {
+      "id": "cai_ao",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "cai_keo",
+      "enabled": true,
+      "valAcc": 0.9167
+    },
+    {
+      "id": "cung_cap",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "con_trai",
+      "enabled": true,
+      "valAcc": 0.9167
+    },
+    {
+      "id": "chup_hinh",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "chet",
+      "enabled": true,
+      "valAcc": 0.9167
+    },
+    {
+      "id": "bat_buoc",
+      "enabled": true,
+      "valAcc": 0.9167
+    },
+    {
+      "id": "ban",
+      "enabled": false,
+      "valAcc": 0.8333
+    },
+    {
+      "id": "banh_xeo",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "bia",
+      "enabled": true,
+      "valAcc": 0.9167
+    },
+    {
+      "id": "doc",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "dang",
+      "enabled": true,
+      "valAcc": 0.9091
+    },
+    {
+      "id": "dam",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "dien_kinh",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "vo_3",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "vien_phan",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "tam_rua",
+      "enabled": true,
+      "valAcc": 0.9091
+    },
+    {
+      "id": "tim",
+      "enabled": false,
+      "valAcc": 0.8182
+    },
+    {
+      "id": "truong_cao_dang",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "the_duc_the_thao",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "sang_tao",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "re",
+      "enabled": true,
+      "valAcc": 0.9091
+    },
+    {
+      "id": "ruou",
+      "enabled": true,
+      "valAcc": 0.9091
+    },
+    {
+      "id": "qua_dua_2",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "quen",
+      "enabled": false,
+      "valAcc": 0.8182
+    },
+    {
+      "id": "quan_sat",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "nham_lan",
+      "enabled": false,
+      "valAcc": 0.8182
+    },
+    {
+      "id": "ngay_quoc_te_thieu_nhi",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "ngu_ngoc",
+      "enabled": true,
+      "valAcc": 0.9091
+    },
+    {
+      "id": "moi",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "manh",
+      "enabled": true,
+      "valAcc": 0.9091
+    },
+    {
+      "id": "mat_me",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "mau_xanh_da_troi",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "kho_2",
+      "enabled": true,
+      "valAcc": 0.9091
+    },
+    {
+      "id": "hua",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "hoc_sinh",
+      "enabled": true,
+      "valAcc": 0.9091
+    },
+    {
+      "id": "hoi",
+      "enabled": false,
+      "valAcc": 0.8182
+    },
+    {
+      "id": "hy_vong",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "hieu_truong",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "gao",
+      "enabled": true,
+      "valAcc": 0.9091
+    },
+    {
+      "id": "gio_2",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "gioi_thieu",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "giay_2",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "gia",
+      "enabled": true,
+      "valAcc": 0.9091
+    },
+    {
+      "id": "day_chuyen",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "cau_long",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "ca_phe",
+      "enabled": true,
+      "valAcc": 0.9091
+    },
+    {
+      "id": "con_vit",
+      "enabled": true,
+      "valAcc": 0.9091
+    },
+    {
+      "id": "con_meo",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "con_gai",
+      "enabled": true,
+      "valAcc": 0.9091
+    },
+    {
+      "id": "cao_do_vat",
+      "enabled": true,
+      "valAcc": 0.9091
+    },
+    {
+      "id": "bang",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "boi_loi",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "banh_bao",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "buoi_trua",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "buoi_sang",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "buoi_chieu",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "do_buoc_toc",
+      "enabled": true,
+      "valAcc": 0.9091
+    },
+    {
+      "id": "yeu",
+      "enabled": true,
+      "valAcc": 0.9091
+    },
+    {
+      "id": "xau_vat",
+      "enabled": true,
+      "valAcc": 0.9091
+    },
+    {
+      "id": "xe_tai",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "tot_bung",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "thu",
+      "enabled": true,
+      "valAcc": 0.9091
+    },
+    {
+      "id": "thit",
+      "enabled": false,
+      "valAcc": 0.7273
+    },
+    {
+      "id": "rua_mat",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "quan_tay",
+      "enabled": false,
+      "valAcc": 0.6364
+    },
+    {
+      "id": "quan_thun",
+      "enabled": true,
+      "valAcc": 0.9091
+    },
+    {
+      "id": "qua_chuoi",
+      "enabled": true,
+      "valAcc": 0.9091
+    },
+    {
+      "id": "qua_cam",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "nau",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "nam",
+      "enabled": false,
+      "valAcc": 0.8
+    },
+    {
+      "id": "nong_dan",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "nong",
+      "enabled": false,
+      "valAcc": 0.8182
+    },
+    {
+      "id": "ngon_mieng",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "mua_3",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "may_bay",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "mau_den",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "mau_trang",
+      "enabled": true,
+      "valAcc": 0.9091
+    },
+    {
+      "id": "khoe",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "hoc",
+      "enabled": true,
+      "valAcc": 0.9091
+    },
+    {
+      "id": "gioi",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "giat_do",
+      "enabled": true,
+      "valAcc": 0.9091
+    },
+    {
+      "id": "cuoi",
+      "enabled": true,
+      "valAcc": 0.9091
+    },
+    {
+      "id": "cu",
+      "enabled": true,
+      "valAcc": 0.9091
+    },
+    {
+      "id": "con_trau",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "con_tho",
+      "enabled": true,
+      "valAcc": 0.9091
+    },
+    {
+      "id": "con_ga",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "con_bo",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "cham_chi",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "cay",
+      "enabled": false,
+      "valAcc": 0.7273
+    },
+    {
+      "id": "bat_chuoc",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "bao_ve",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "am",
+      "enabled": true,
+      "valAcc": 0.9091
+    },
+    {
+      "id": "dau_bep",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "ao_dam",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "ao_thun",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "y_ta",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "xe_buyt",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "truc_thang",
+      "enabled": true,
+      "valAcc": 0.9091
+    },
+    {
+      "id": "thuyen",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "luat_su",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "khan_quang_co",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "khong_nghe_loi",
+      "enabled": true,
+      "valAcc": 0.9091
+    },
+    {
+      "id": "giam_doc",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "chu_tich",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "cao_nguoi",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "buoi_toi",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "ao_so_mi",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "yeu_thuong",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "viet",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "tui_xach",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "sinh_vien",
+      "enabled": true,
+      "valAcc": 0.9091
+    },
+    {
+      "id": "nhan_vien_van_phong",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "mu",
+      "enabled": true,
+      "valAcc": 0.9
+    },
+    {
+      "id": "ke_toan",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "dep",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "thu_ky",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "nhan_vien_phuc_vu",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "thap_do_vat",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "map",
+      "enabled": false,
+      "valAcc": 0.7778
+    },
+    {
+      "id": "rau",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "phia_sau",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "ap_dung",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "re_trai",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "cham_lai",
+      "enabled": false,
+      "valAcc": 0.8
+    },
+    {
+      "id": "chan",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "chieu",
+      "enabled": false,
+      "valAcc": 0.8
+    },
+    {
+      "id": "an_mung",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "noi_xau",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "xuc_dong",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "cam_do",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "su_dung",
+      "enabled": false,
+      "valAcc": 0.8333
+    },
+    {
+      "id": "ham_mo",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "ca",
+      "enabled": false,
+      "valAcc": 0.8
+    },
+    {
+      "id": "con_gau",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "ban_khoan",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "thuc_an",
+      "enabled": false,
+      "valAcc": 0.8
+    },
+    {
+      "id": "nhin",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "lay_benh",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "xuat_vien",
+      "enabled": false,
+      "valAcc": 0.8
+    },
+    {
+      "id": "nho",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "moi_vao",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "cuu",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "dau_2",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "trua",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "san_se",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "hy_sinh",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "bieu_tang",
+      "enabled": false,
+      "valAcc": 0.8
+    },
+    {
+      "id": "dau_3",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "khai_bao",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "ho",
+      "enabled": false,
+      "valAcc": 0.75
+    },
+    {
+      "id": "biet",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "phat",
+      "enabled": false,
+      "valAcc": 0.75
+    },
+    {
+      "id": "day_do",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "phong_van",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "non_oi",
+      "enabled": false,
+      "valAcc": 0.75
+    },
+    {
+      "id": "be_mac",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "cai_quan",
+      "enabled": false,
+      "valAcc": 0.3333
+    },
+    {
+      "id": "an_ui",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "ket_hon",
+      "enabled": false,
+      "valAcc": 0.6667
+    },
+    {
+      "id": "xin_phep",
+      "enabled": false,
+      "valAcc": 0.6667
+    },
+    {
+      "id": "toi_2",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "quan_dui",
+      "enabled": false,
+      "valAcc": 0.0
+    },
+    {
+      "id": "hom_nay",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "co_the",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "ban_ngay",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "that_lac",
+      "enabled": false,
+      "valAcc": 0.5
+    },
+    {
+      "id": "ban_than",
+      "enabled": true,
+      "valAcc": 1.0
+    },
+    {
+      "id": "bo_y_te",
       "enabled": true,
       "valAcc": 1.0
     }

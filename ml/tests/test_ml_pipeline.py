@@ -1262,6 +1262,129 @@ class MlPipelineTests(unittest.TestCase):
             md_txt = md_p.read_text(encoding="utf-8")
             self.assertNotRegex(md_txt, r"\bAI\b")
 
+    def test_filter_clean_npz_prunes_ambiguous_non_core_words_and_preserves_splits(self) -> None:
+        spec_flt = importlib.util.spec_from_file_location("filter_clean_npz", REPO_ROOT / "ml/scripts/filter_clean_npz.py")
+        assert spec_flt and spec_flt.loader
+        flt_mod = importlib.util.module_from_spec(spec_flt)
+        spec_flt.loader.exec_module(flt_mod)
+
+        cfg20 = json.loads((REPO_ROOT / "ml/config/vsl_hcm_v1.json").read_text(encoding="utf-8"))
+        # Build synthetic 24-label dataset: none + 20 core + 2 ambiguous (do, con_heo) + 1 clean (sieu_thi)
+        labels = list(cfg20["labels"]) + ["do", "con_heo", "sieu_thi"]
+        cfg = json.loads(json.dumps(cfg20))
+        cfg["labels"] = labels
+        cfg["features"] = 310
+        cfg["preprocessVersion"] = "vsl-hcm-310-v2"
+        cfg["glossMap"] = {**cfg.get("glossMap", {}), "Dơ": "do", "Con heo": "con_heo", "Siêu thị": "sieu_thi"}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+            in_npz = td / "in.npz"
+            in_cfg = td / "in.json"
+            in_dl = td / "in_dl.json"
+            out_npz = td / "out.npz"
+            out_cfg = td / "out.json"
+            out_dl = td / "out_dl.json"
+
+            y = np.array([0, 1, 20, 21, 22, 23, 0, 23], dtype=np.int64)
+            X = np.zeros((len(y), 30, 310), dtype=np.float32)
+            hints = np.array(["vsl2_train"] * 6 + ["vsl2_test"] * 2)
+            np.savez_compressed(in_npz, X=X, y=y, signer_ids=hints, split_hints=hints, labels=np.asarray(labels))
+            in_cfg.write_text(json.dumps(cfg, ensure_ascii=False), encoding="utf-8")
+            in_dl.write_text(json.dumps({"xin_chao": "Chào", "do": "Dơ", "con_heo": "Con heo", "sieu_thi": "Siêu thị"}, ensure_ascii=False), encoding="utf-8")
+
+            summary = flt_mod.filter_npz_to_clean_words(
+                in_npz=in_npz,
+                in_cfg=in_cfg,
+                out_npz=out_npz,
+                out_cfg=out_cfg,
+                in_display_labels=in_dl,
+                out_display_labels=out_dl,
+            )
+            self.assertEqual(summary["droppedWords"], 2)
+            self.assertEqual(summary["newWords"], 21)
+            self.assertEqual(summary["keptClips"], 6)
+            self.assertEqual(summary["noneClips"], 2)
+
+            new_cfg = json.loads(out_cfg.read_text(encoding="utf-8"))
+            self.assertEqual(new_cfg["labels"][:21], cfg20["labels"])
+            self.assertIn("sieu_thi", new_cfg["labels"])
+            self.assertNotIn("do", new_cfg["labels"])
+            self.assertNotIn("con_heo", new_cfg["labels"])
+            self.assertIn("stage_final", new_cfg["stages"])
+            new_dl = json.loads(out_dl.read_text(encoding="utf-8"))
+            self.assertIn("sieu_thi", new_dl)
+            self.assertNotIn("do", new_dl)
+
+            out_data = np.load(out_npz, allow_pickle=False)
+            self.assertEqual(out_data["X"].shape, (6, 30, 310))
+            self.assertEqual(int(out_data["y"][-1]), new_cfg["labels"].index("sieu_thi"))
+            self.assertEqual(str(out_data["split_hints"][-1]), "vsl2_test")
+
+    def test_full_southern_vocab_zero_oov_none_synthesis_guard(self) -> None:
+        train_src = (REPO_ROOT / "ml/scripts/03_train_and_eval.py").read_text(encoding="utf-8")
+        # Ensure zero-OOV full-450 mode synthesizes split-isolated Val/Test `none` samples cleanly
+        self.assertIn('int(np.sum(y_val == none_idx)) < 20', train_src)
+        self.assertIn('int(np.sum(y_test == none_idx)) < 20', train_src)
+        self.assertIn('"synth_none_test"', train_src)
+        # Ensure large vocabularies (>800 MB) stream batches with on-the-fly Mixup (zero multi-GB X_fit copy)
+        self.assertIn("class _WeightedBatchSequence", train_src)
+        self.assertIn("use_streaming_seq = int(X_train.nbytes) > 800_000_000", train_src)
+        self.assertIn("set_memory_growth", train_src)
+
+    def test_full450_oom_guards_inplace_augment_dashboard_and_notebook_isolation(self) -> None:
+        spec = importlib.util.spec_from_file_location("train_eval_oom", REPO_ROOT / "ml/scripts/03_train_and_eval.py")
+        assert spec is not None and spec.loader is not None
+        train_mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(train_mod)
+        rng = np.random.default_rng(7)
+        x_base = rng.normal(0.0, 0.2, size=(6, 30, 310)).astype(np.float32)
+        x_base[:, :, 258:262] = 1.0
+        y_base = np.array([1, 2, 3, 4, 5, 6], dtype=np.int64)
+        x_aug, y_aug = train_mod._expand_train_with_augment(x_base, y_base, augment_factor=2, seed=42)
+        self.assertEqual(x_aug.shape, (18, 30, 310))
+        self.assertEqual(y_aug.shape, (18,))
+        self.assertTrue(np.allclose(x_aug[:6], x_base))
+        self.assertTrue(np.isfinite(x_aug).all())
+
+        # Verify 451-class dashboard PNG renders quickly without hanging on 451x451 text annotations
+        n_cls = 451
+        cm = np.eye(n_cls, dtype=np.int64) * 5
+        active_labels = ["none"] + [f"tu_{i}" for i in range(1, n_cls)]
+        per_word_rows = [{"word": w, "accuracy": 0.92} for w in active_labels[1:]]
+        y_true = np.arange(n_cls, dtype=np.int64)
+        probs = np.full((n_cls, n_cls), 1e-4, dtype=np.float32)
+        probs[np.arange(n_cls), np.arange(n_cls)] = 0.95
+        with tempfile.TemporaryDirectory() as td:
+            out_png = Path(td) / "dashboard_451.png"
+            train_mod._save_dashboard_png(
+                out_path=out_png,
+                history={"loss": [2.0, 0.5], "val_loss": [2.1, 0.6], "accuracy": [0.4, 0.9], "val_accuracy": [0.35, 0.88]},
+                cm=cm,
+                active_labels=active_labels,
+                per_word_rows=per_word_rows,
+                y_true=y_true,
+                probs=probs,
+                lighting_stats={"normal (70-170)": {"count": 451, "accuracy": 0.91}},
+                target_acc=0.90,
+                title="451-class smoke test",
+            )
+            self.assertTrue(out_png.is_file() and out_png.stat().st_size > 10_000)
+
+        # Verify Step-2 GPU notebook isolates TF smoke test in CPU-only subprocess (zero leaked GPU VRAM)
+        nb = json.loads((REPO_ROOT / "ml/notebooks/02_HandTalk_Full399_HuanLuyen_GPU.ipynb").read_text(encoding="utf-8"))
+        cell1_src = "".join(nb["cells"][1]["source"])
+        cell2_src = "".join(nb["cells"][2]["source"])
+        self.assertIn("CUDA_VISIBLE_DEVICES", cell1_src)
+        self.assertIn("use_streaming_seq", cell1_src)
+        self.assertIn("TF_FORCE_GPU_ALLOW_GROWTH", cell2_src)
+        # Validate Python syntax of every code cell in Step-2 notebook
+        for idx_c, cell in enumerate(nb["cells"]):
+            if cell.get("cell_type") != "code":
+                continue
+            code = "\n".join(ln for ln in "".join(cell["source"]).splitlines() if not ln.lstrip().startswith("!"))
+            compile(code, f"02_full399_cell_{idx_c}.py", "exec")
+
 
 if __name__ == "__main__":
     unittest.main()

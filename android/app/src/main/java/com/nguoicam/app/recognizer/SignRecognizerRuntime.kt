@@ -52,6 +52,7 @@ data class SkeletonSnapshot(
   val leftHand: FloatArray?,
   val rightHand: FloatArray?,
   val posePoints: FloatArray?,
+  val faceExpression: FaceExpressionSnapshot? = null,
 )
 
 interface RecognizerListener {
@@ -122,6 +123,7 @@ object SignRecognizerRuntime {
 
   private var handLandmarker: HandLandmarker? = null
   private var poseLandmarker: PoseLandmarker? = null
+  private val faceAnalyzer = FaceExpressionAnalyzer()
   private var tflite: Interpreter? = null
   private var inputBuffer: ByteBuffer? = null
   private var outputBuffer: Array<FloatArray>? = null
@@ -300,6 +302,7 @@ object SignRecognizerRuntime {
         try { tflite?.close() } catch (_: Throwable) {}
         try { handLandmarker?.close() } catch (_: Throwable) {}
         try { poseLandmarker?.close() } catch (_: Throwable) {}
+        try { faceAnalyzer.close() } catch (_: Throwable) {}
         tflite = null
         handLandmarker = null
         poseLandmarker = null
@@ -330,6 +333,7 @@ object SignRecognizerRuntime {
   private fun resetWindow() {
     synchronized(bufferLock) {
       tracker.reset()
+      faceAnalyzer.reset()
       frameWindow.clear()
       smoothedLogits = null
       emaFps = 0.0
@@ -388,6 +392,8 @@ object SignRecognizerRuntime {
           .build()
         handLandmarker = HandLandmarker.createFromOptions(context, handOpts)
       }
+
+      faceAnalyzer.ensureLoaded(context)
 
       if (tflite == null) {
         val modelBuffer = loadAssetMappedBuffer(assets, MODEL_PATH)
@@ -680,11 +686,13 @@ object SignRecognizerRuntime {
       val imgW = uprightBitmap.width
       val imgH = uprightBitmap.height
 
-      // Run Pose and Hand sequentially on a single worker thread so two native threads never lock/share one Bitmap concurrently.
+      // Run Pose, Hand, and strided Face Expression (every 4th frame, ~6-8 Hz) sequentially on single worker thread.
       val mpImage = BitmapImageBuilder(uprightBitmap).build()
+      val faceSnap: FaceExpressionSnapshot
       val (poseResult, handResult) = try {
         val pRes = poseDetector.detect(mpImage)
         val hRes = handDetector.detect(mpImage)
+        faceSnap = faceAnalyzer.analyzeIfDue(mpImage, tNowMs)
         pRes to hRes
       } finally {
         mpImage.close()
@@ -810,6 +818,7 @@ object SignRecognizerRuntime {
               leftHand = buildHand2D(selSnapshot.leftHand, imgW, imgH),
               rightHand = buildHand2D(selSnapshot.rightHand, imgW, imgH),
               posePoints = buildOverlayPoseSlice(selSnapshot.poseLandmarks, imgW, imgH),
+              faceExpression = faceSnap,
             )
           )
         }

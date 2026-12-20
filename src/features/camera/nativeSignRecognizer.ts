@@ -20,6 +20,16 @@ import bundledMeta from '../../../recognizer-bundle/meta.json';
 export const NATIVE_MODULE_NAME = 'HandTalkRecognizer';
 export const NATIVE_PREVIEW_VIEW_NAME = 'HandTalkCameraPreview';
 
+export type FaceExpressionKind = 'neutral' | 'happy' | 'tense' | 'question' | 'surprised';
+
+export interface FaceExpressionData {
+  expression: FaceExpressionKind;
+  confidence: number;
+  isQuestion: boolean;
+  isNegation: boolean;
+  faceContour: readonly number[] | null;
+}
+
 export interface RecognizerSkeletonFrame {
   facing: 'front' | 'back';
   imgWidth: number;
@@ -29,6 +39,7 @@ export interface RecognizerSkeletonFrame {
   leftHand: readonly number[] | null;
   rightHand: readonly number[] | null;
   posePoints: readonly number[] | null;
+  face?: FaceExpressionData | null;
 }
 
 export interface NativeHandTalkRecognizerModule {
@@ -131,6 +142,17 @@ export function subscribeSkeletonOverlay(
     );
   const sub = emitter.addListener('HandTalkRecognizerSkeleton', (rawPayload: unknown) => {
     const payload = (rawPayload ?? {}) as Record<string, unknown>;
+    const rawExpr = payload.faceExpression;
+    const validExpr: FaceExpressionKind =
+      rawExpr === 'happy' ||
+      rawExpr === 'tense' ||
+      rawExpr === 'question' ||
+      rawExpr === 'surprised'
+        ? rawExpr
+        : 'neutral';
+    const hasFacePayload =
+      typeof payload.faceExpression === 'string' || Array.isArray(payload.faceContour);
+
     onFrame({
       facing: payload.facing === 'back' ? 'back' : 'front',
       imgWidth: typeof payload.imgWidth === 'number' ? payload.imgWidth : 480,
@@ -141,6 +163,17 @@ export function subscribeSkeletonOverlay(
       leftHand: Array.isArray(payload.leftHand) ? (payload.leftHand as number[]) : null,
       rightHand: Array.isArray(payload.rightHand) ? (payload.rightHand as number[]) : null,
       posePoints: Array.isArray(payload.posePoints) ? (payload.posePoints as number[]) : null,
+      face: hasFacePayload
+        ? {
+            expression: validExpr,
+            confidence: typeof payload.faceConfidence === 'number' ? payload.faceConfidence : 0,
+            isQuestion: Boolean(payload.faceIsQuestion),
+            isNegation: Boolean(payload.faceIsNegation),
+            faceContour: Array.isArray(payload.faceContour)
+              ? (payload.faceContour as number[])
+              : null,
+          }
+        : null,
     });
   });
   return () => {
