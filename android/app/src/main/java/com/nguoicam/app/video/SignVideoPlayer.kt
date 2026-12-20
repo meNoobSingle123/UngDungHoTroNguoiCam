@@ -11,10 +11,12 @@ import android.widget.FrameLayout
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
+import com.facebook.react.bridge.ReactContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.ReactPackage
 import com.facebook.react.bridge.NativeModule
+import com.facebook.react.modules.core.DeviceEventManagerModule
 import com.facebook.react.uimanager.SimpleViewManager
 import com.facebook.react.uimanager.ThemedReactContext
 import com.facebook.react.uimanager.ViewManager
@@ -22,7 +24,9 @@ import com.facebook.react.uimanager.annotations.ReactProp
 
 /**
  * Lightweight offline MP4 player reading uncompressed assets from `assets/dictionary-videos/`.
- * Supports seamless looping, pause/resume, muted playback (never interrupts TTS), and 0.5x slow motion.
+ * Auto-plays once on open, stops cleanly on completion (emitting `HandTalkSignVideoCompleted`),
+ * supports explicit tap-to-replay (`replayToken`), pause/resume, muted playback (never interrupts TTS),
+ * and 0.5x slow motion.
  */
 class SignAssetVideoView(context: Context) : FrameLayout(context), TextureView.SurfaceTextureListener {
 
@@ -32,6 +36,8 @@ class SignAssetVideoView(context: Context) : FrameLayout(context), TextureView.S
     private var assetPath: String? = null
     private var isPaused: Boolean = false
     private var isSlowMotion: Boolean = false
+    private var hasCompleted: Boolean = false
+    private var lastReplayToken: Int = 0
     private var videoWidth: Int = 0
     private var videoHeight: Int = 0
     private var isPrepared: Boolean = false
@@ -44,10 +50,24 @@ class SignAssetVideoView(context: Context) : FrameLayout(context), TextureView.S
         )
     }
 
+    private fun emitCompleted(path: String) {
+        val rc = context as? ReactContext ?: return
+        if (!rc.hasActiveReactInstance()) return
+        try {
+            val map = Arguments.createMap()
+            map.putString("assetPath", path)
+            rc.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
+                .emit("HandTalkSignVideoCompleted", map)
+        } catch (_: Exception) {
+            // Safe guard if React instance is tearing down
+        }
+    }
+
     fun setAssetPath(path: String?) {
         val next = path?.trim()?.takeIf { it.isNotEmpty() }
         if (next == assetPath) return
         assetPath = next
+        hasCompleted = false
         if (textureView.isAvailable) {
             preparePlayer()
         }
@@ -61,11 +81,34 @@ class SignAssetVideoView(context: Context) : FrameLayout(context), TextureView.S
             if (paused) {
                 if (mp.isPlaying) mp.pause()
             } else {
+                if (hasCompleted) {
+                    mp.seekTo(0)
+                    hasCompleted = false
+                }
                 applyPlaybackSpeed(mp)
                 if (!mp.isPlaying) mp.start()
             }
         } catch (_: Exception) {
             // Safe guard against transient MediaPlayer state
+        }
+    }
+
+    fun setReplayToken(token: Int) {
+        if (token == lastReplayToken) return
+        lastReplayToken = token
+        isPaused = false
+        hasCompleted = false
+        val mp = mediaPlayer
+        if (mp != null && isPrepared) {
+            try {
+                mp.seekTo(0)
+                applyPlaybackSpeed(mp)
+                if (!mp.isPlaying) mp.start()
+            } catch (_: Exception) {
+                preparePlayer()
+            }
+        } else if (textureView.isAvailable && assetPath != null) {
+            preparePlayer()
         }
     }
 
@@ -128,15 +171,21 @@ class SignAssetVideoView(context: Context) : FrameLayout(context), TextureView.S
             mp.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
             afd.close()
             mp.setSurface(surface)
-            mp.isLooping = true
+            mp.isLooping = false
             mp.setVolume(0f, 0f)
             mp.setOnVideoSizeChangedListener { _, w, h ->
                 videoWidth = w
                 videoHeight = h
                 post { updateAspectTransform() }
             }
+            mp.setOnCompletionListener {
+                hasCompleted = true
+                isPaused = true
+                post { emitCompleted(path) }
+            }
             mp.setOnPreparedListener { preparedMp ->
                 isPrepared = true
+                hasCompleted = false
                 videoWidth = preparedMp.videoWidth
                 videoHeight = preparedMp.videoHeight
                 post { updateAspectTransform() }
@@ -203,6 +252,11 @@ class SignVideoViewManager : SimpleViewManager<SignAssetVideoView>() {
         view.setSlowMotion(slowMotion)
     }
 
+    @ReactProp(name = "replayToken", defaultInt = 0)
+    fun setReplayToken(view: SignAssetVideoView, replayToken: Int) {
+        view.setReplayToken(replayToken)
+    }
+
     override fun onDropViewInstance(view: SignAssetVideoView) {
         view.releasePlayer()
         super.onDropViewInstance(view)
@@ -213,6 +267,12 @@ class SignVideoModule(reactContext: ReactApplicationContext) :
     ReactContextBaseJavaModule(reactContext) {
 
     override fun getName(): String = "HandTalkSignVideo"
+
+    @ReactMethod
+    fun addListener(eventName: String) {}
+
+    @ReactMethod
+    fun removeListeners(count: Int) {}
 
     @ReactMethod
     fun listAvailableVideos(promise: Promise) {

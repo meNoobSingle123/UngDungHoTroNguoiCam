@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  DeviceEventEmitter,
   NativeModules,
   Platform,
   requireNativeComponent,
@@ -11,6 +12,7 @@ interface NativeSignVideoProps {
   assetPath: string;
   paused?: boolean;
   slowMotion?: boolean;
+  replayToken?: number;
   style?: StyleProp<ViewStyle>;
 }
 
@@ -21,6 +23,12 @@ interface SignVideoNativeModule {
 let cachedNativeView: React.ComponentType<NativeSignVideoProps> | null | undefined;
 let cachedAvailableIds: Set<string> | null = null;
 let inflightListPromise: Promise<Set<string>> | null = null;
+
+export function resetDictionaryVideoCache(): void {
+  cachedNativeView = undefined;
+  cachedAvailableIds = null;
+  inflightListPromise = null;
+}
 
 function getNativeSignVideoView(): React.ComponentType<NativeSignVideoProps> | null {
   if (cachedNativeView !== undefined) return cachedNativeView;
@@ -83,20 +91,42 @@ export function SignVideoPlayer({
   wordId,
   paused = false,
   slowMotion = false,
+  replayToken = 0,
+  onCompleted,
   style,
 }: {
   wordId: string;
   paused?: boolean;
   slowMotion?: boolean;
+  replayToken?: number;
+  onCompleted?: () => void;
   style?: StyleProp<ViewStyle>;
 }): React.ReactElement | null {
+  const assetPath = `dictionary-videos/${wordId}.mp4`;
+
+  useEffect(() => {
+    if (!onCompleted) return;
+    const sub = DeviceEventEmitter.addListener(
+      'HandTalkSignVideoCompleted',
+      (payload?: { assetPath?: string }) => {
+        if (!payload?.assetPath || payload.assetPath === assetPath) {
+          onCompleted();
+        }
+      }
+    );
+    return () => {
+      sub?.remove();
+    };
+  }, [assetPath, onCompleted]);
+
   const NativeView = getNativeSignVideoView();
   if (!NativeView) return null;
   return (
     <NativeView
-      assetPath={`dictionary-videos/${wordId}.mp4`}
+      assetPath={assetPath}
       paused={paused}
       slowMotion={slowMotion}
+      replayToken={replayToken}
       style={style}
     />
   );

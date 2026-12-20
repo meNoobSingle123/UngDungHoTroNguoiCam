@@ -1329,4 +1329,61 @@ describe('UI Screens & MockEngine integration (Jest / RNTL)', () => {
       useSystemStore.setState({ fontLevel: 'medium' });
     }
   });
+
+  test('WordDetailScreen auto-plays dictionary video once, stops on completion, and replays on tap', async () => {
+    const RN = require('react-native');
+    const origOs = RN.Platform.OS;
+    const origMod = RN.NativeModules.HandTalkSignVideo;
+    const origReq = RN.requireNativeComponent;
+    const MockNativeVideo = (props: any) =>
+      React.createElement(RN.View, { testID: 'mock-native-sign-video', ...props });
+
+    RN.Platform.OS = 'android';
+    RN.NativeModules.HandTalkSignVideo = {
+      listAvailableVideos: jest.fn(async () => ['xin_chao']),
+    };
+    RN.requireNativeComponent = jest.fn(() => MockNativeVideo);
+
+    const { resetDictionaryVideoCache } = require('../../src/features/dictionary/SignVideoPlayer.tsx');
+    resetDictionaryVideoCache();
+    const WordDetailScreen = require('../../app/word-detail.tsx').default;
+    let unmountFn: (() => Promise<void>) | null = null;
+    try {
+      const { unmount } = await render(
+        <ThemeProvider>
+          <WordDetailScreen />
+        </ThemeProvider>
+      );
+      unmountFn = unmount;
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      expect(screen.getByTestId('word-detail-video-box')).toBeTruthy();
+      expect(screen.getByText('Đang phát mẫu')).toBeTruthy();
+      expect(screen.queryByTestId('word-detail-video-replay-overlay')).toBeNull();
+
+      // Simulate native MediaPlayer finishing playback once
+      await act(async () => {
+        RN.DeviceEventEmitter.emit('HandTalkSignVideoCompleted', {
+          assetPath: 'dictionary-videos/xin_chao.mp4',
+        });
+      });
+      expect(screen.getByTestId('word-detail-video-replay-overlay')).toBeTruthy();
+      expect(screen.getByText('Đã phát xong · Chạm để xem lại')).toBeTruthy();
+
+      // Tapping video box replays cleanly from start
+      await fireEvent.press(screen.getByTestId('word-detail-video-box'));
+      expect(screen.queryByTestId('word-detail-video-replay-overlay')).toBeNull();
+      expect(screen.getByText('Đang phát mẫu')).toBeTruthy();
+    } finally {
+      if (unmountFn) {
+        await unmountFn();
+      }
+      resetDictionaryVideoCache();
+      RN.Platform.OS = origOs;
+      RN.NativeModules.HandTalkSignVideo = origMod;
+      RN.requireNativeComponent = origReq;
+    }
+  });
 });

@@ -94,6 +94,8 @@ export default function WordDetailScreen(): React.ReactElement {
 
   const [isSlowMotion, setIsSlowMotion] = useState(false);
   const [isSimulatingAnim, setIsSimulatingAnim] = useState(true);
+  const [videoState, setVideoState] = useState<'playing' | 'paused' | 'ended'>('playing');
+  const [videoReplayToken, setVideoReplayToken] = useState(0);
   const [saveToast, setSaveToast] = useState(false);
   const [practicing, setPracticing] = useState(false);
   const [practiceFacing, setPracticeFacing] = useState<'front' | 'back'>('front');
@@ -142,6 +144,41 @@ export default function WordDetailScreen(): React.ReactElement {
     triggerVisualPulse();
   }, [wordId, triggerVisualPulse]);
 
+  // Mở từ mới -> tự động phát video mẫu ngay 1 lượt rồi dừng chờ người dùng bấm xem lại
+  useEffect(() => {
+    setVideoState('playing');
+    setVideoReplayToken(0);
+  }, [rawWordId]);
+
+  const handleVideoCompleted = useCallback(() => {
+    setVideoState('ended');
+  }, []);
+
+  const handleVideoReplay = useCallback(() => {
+    setVideoState('playing');
+    setVideoReplayToken((prev) => prev + 1);
+  }, []);
+
+  const handleVideoPrimaryAction = useCallback(() => {
+    if (videoState === 'ended') {
+      handleVideoReplay();
+    } else if (videoState === 'playing') {
+      setVideoState('paused');
+    } else {
+      setVideoState('playing');
+    }
+  }, [handleVideoReplay, videoState]);
+
+  const handleSelectSpeed = useCallback(
+    (slow: boolean) => {
+      setIsSlowMotion(slow);
+      if (hasOfflineVideo && videoState === 'ended') {
+        handleVideoReplay();
+      }
+    },
+    [handleVideoReplay, hasOfflineVideo, videoState]
+  );
+
   useEffect(() => {
     if (!practicing) return;
     void checkCameraPermission();
@@ -151,7 +188,7 @@ export default function WordDetailScreen(): React.ReactElement {
       }
     });
     return () => {
-      appSub.remove();
+      appSub?.remove();
     };
   }, [practicing]);
 
@@ -374,8 +411,17 @@ export default function WordDetailScreen(): React.ReactElement {
           {/* Video mẫu ký hiệu thực tế (offline) hoặc khung nhịp gợi ý nếu chưa có clip */}
           <View style={styles.gestureDisplayArea}>
             {hasOfflineVideo ? (
-              <View
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={
+                  videoState === 'ended'
+                    ? 'Xem lại video mẫu'
+                    : videoState === 'playing'
+                      ? 'Tạm dừng video mẫu'
+                      : 'Tiếp tục phát video mẫu'
+                }
                 testID="word-detail-video-box"
+                onPress={handleVideoPrimaryAction}
                 style={[
                   styles.videoFrameBox,
                   {
@@ -386,20 +432,53 @@ export default function WordDetailScreen(): React.ReactElement {
               >
                 <SignVideoPlayer
                   wordId={rawWordId}
-                  paused={!isSimulatingAnim}
+                  paused={videoState !== 'playing'}
                   slowMotion={isSlowMotion}
+                  replayToken={videoReplayToken}
+                  onCompleted={handleVideoCompleted}
                   style={styles.videoSurface}
                 />
-                <View style={styles.videoOverlayCaption}>
+                {videoState === 'ended' ? (
+                  <View
+                    testID="word-detail-video-replay-overlay"
+                    style={styles.videoEndedOverlay}
+                    pointerEvents="none"
+                  >
+                    <View
+                      style={[
+                        styles.videoReplayPill,
+                        {
+                          backgroundColor: highContrast ? '#FFD600' : theme.colors.primary,
+                        },
+                      ]}
+                    >
+                      <Ionicons
+                        name="refresh"
+                        size={20}
+                        color={highContrast ? '#000000' : theme.colors.onPrimary}
+                      />
+                      <AppText
+                        variant="body"
+                        weight="700"
+                        color={highContrast ? '#000000' : theme.colors.onPrimary}
+                      >
+                        Xem lại
+                      </AppText>
+                    </View>
+                  </View>
+                ) : null}
+                <View style={styles.videoOverlayCaption} pointerEvents="none">
                   <AppText variant="caption" weight="600" color="#FFFFFF">
-                    {isSimulatingAnim
+                    {videoState === 'playing'
                       ? isSlowMotion
-                        ? 'Đang phát chậm 0.5x (tự lặp)'
-                        : 'Đang phát lặp tự động'
-                      : 'Đang tạm dừng'}
+                        ? 'Đang phát chậm 0.5x'
+                        : 'Đang phát mẫu'
+                      : videoState === 'ended'
+                        ? 'Đã phát xong · Chạm để xem lại'
+                        : 'Đang tạm dừng · Chạm để phát tiếp'}
                   </AppText>
                 </View>
-              </View>
+              </Pressable>
             ) : (
               <View
                 style={[
@@ -449,7 +528,7 @@ export default function WordDetailScreen(): React.ReactElement {
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={VI_STRINGS.dictionary.speedNormal}
-                onPress={() => setIsSlowMotion(false)}
+                onPress={() => handleSelectSpeed(false)}
                 style={[
                   styles.speedBtn,
                   {
@@ -474,7 +553,7 @@ export default function WordDetailScreen(): React.ReactElement {
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={VI_STRINGS.dictionary.speedSlow}
-                onPress={() => setIsSlowMotion(true)}
+                onPress={() => handleSelectSpeed(true)}
                 style={[
                   styles.speedBtn,
                   {
@@ -499,16 +578,19 @@ export default function WordDetailScreen(): React.ReactElement {
 
             <Pressable
               accessibilityRole="button"
+              testID="word-detail-playback-btn"
               accessibilityLabel={
                 hasOfflineVideo
-                  ? isSimulatingAnim
-                    ? 'Tạm dừng video'
-                    : 'Phát tiếp video'
+                  ? videoState === 'ended'
+                    ? 'Xem lại video'
+                    : videoState === 'playing'
+                      ? 'Tạm dừng video'
+                      : 'Phát tiếp video'
                   : VI_STRINGS.dictionary.replayButton
               }
               onPress={() => {
                 if (hasOfflineVideo) {
-                  setIsSimulatingAnim((prev) => !prev);
+                  handleVideoPrimaryAction();
                 } else {
                   handleReplayGesture();
                 }
@@ -517,7 +599,12 @@ export default function WordDetailScreen(): React.ReactElement {
               style={({ pressed }) => [
                 styles.replayBtn,
                 {
-                  backgroundColor: highContrast ? theme.colors.bg : '#F1F5F9',
+                  backgroundColor:
+                    hasOfflineVideo && videoState === 'ended'
+                      ? theme.colors.primary
+                      : highContrast
+                        ? theme.colors.bg
+                        : '#F1F5F9',
                   borderColor: highContrast ? theme.colors.border : 'transparent',
                   borderWidth: highContrast ? 1 : 0,
                   opacity: pressed ? 0.7 : 1,
@@ -525,15 +612,37 @@ export default function WordDetailScreen(): React.ReactElement {
               ]}
             >
               <Ionicons
-                name={hasOfflineVideo ? (isSimulatingAnim ? 'pause' : 'play') : 'refresh'}
+                name={
+                  hasOfflineVideo
+                    ? videoState === 'ended'
+                      ? 'refresh'
+                      : videoState === 'playing'
+                        ? 'pause'
+                        : 'play'
+                    : 'refresh'
+                }
                 size={16}
-                color={theme.colors.text}
+                color={
+                  hasOfflineVideo && videoState === 'ended'
+                    ? theme.colors.onPrimary
+                    : theme.colors.text
+                }
               />
-              <AppText variant="caption" weight="600" color={theme.colors.text}>
+              <AppText
+                variant="caption"
+                weight="600"
+                color={
+                  hasOfflineVideo && videoState === 'ended'
+                    ? theme.colors.onPrimary
+                    : theme.colors.text
+                }
+              >
                 {hasOfflineVideo
-                  ? isSimulatingAnim
-                    ? 'Tạm dừng'
-                    : 'Phát tiếp'
+                  ? videoState === 'ended'
+                    ? 'Xem lại'
+                    : videoState === 'playing'
+                      ? 'Tạm dừng'
+                      : 'Phát tiếp'
                   : VI_STRINGS.dictionary.replayButton}
               </AppText>
             </Pressable>
@@ -1247,6 +1356,26 @@ const styles = StyleSheet.create({
   videoSurface: {
     width: '100%',
     height: '100%',
+  },
+  videoEndedOverlay: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: 'rgba(15, 23, 42, 0.48)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  videoReplayPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    minHeight: 48,
+    paddingHorizontal: 22,
+    paddingVertical: 12,
+    borderRadius: 999,
   },
   videoOverlayCaption: {
     position: 'absolute',
