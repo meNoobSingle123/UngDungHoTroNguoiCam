@@ -22,13 +22,6 @@ const LEGACY_POSE_BONE_PAIRS: ReadonlyArray<readonly [number, number]> = [
 
 // Full 13-point pose order:
 // [0=nose, 1=lEye, 2=rEye, 3=lEar, 4=rEar, 5=mouthL, 6=mouthR, 7=lSh, 8=rSh, 9=lElbow, 10=rElbow, 11=lWrist, 12=rWrist]
-const FULL_FACE_BONE_PAIRS: ReadonlyArray<readonly [number, number]> = [
-  [3, 1], [1, 2], [2, 4], // ear - eye - eye - ear brow line
-  [1, 0], [2, 0], // eyes to nose bridge
-  [5, 6], // mouth line
-  [0, 5], [0, 6], // nose to mouth corners
-];
-
 const FULL_BODY_BONE_PAIRS: ReadonlyArray<readonly [number, number]> = [
   [7, 8], // shoulders
   [7, 9], [9, 11], // left arm
@@ -96,6 +89,8 @@ function renderFaceContour(
 export interface HandPoseSkeletonOverlayProps {
   skeleton: RecognizerSkeletonFrame | null;
   active: boolean;
+  /** When true, native Android Canvas renders bones/contour directly; JS only shows framing hint pill. */
+  nativeCanvasEnabled?: boolean;
 }
 
 interface Point2D {
@@ -348,6 +343,7 @@ export function evaluateFramingHint(skeleton: RecognizerSkeletonFrame | null): F
 export const HandPoseSkeletonOverlay = React.memo(function HandPoseSkeletonOverlay({
   skeleton,
   active,
+  nativeCanvasEnabled = false,
 }: HandPoseSkeletonOverlayProps): React.ReactElement | null {
   const [size, setSize] = useState({ width: 0, height: 0 });
 
@@ -391,17 +387,8 @@ export const HandPoseSkeletonOverlay = React.memo(function HandPoseSkeletonOverl
       }
     }
     const bodyPairs = isFullFaceLayout ? FULL_BODY_BONE_PAIRS : LEGACY_POSE_BONE_PAIRS;
-    const hasDetailedFace = Boolean(skeleton.face?.faceContour && skeleton.face.faceContour.length >= 48);
     poseNodes = (
       <>
-        {isFullFaceLayout && !hasDetailedFace
-          ? FULL_FACE_BONE_PAIRS.map(([a, b]) => {
-              const pa = mappedPose[a];
-              const pb = mappedPose[b];
-              if (!pa || !pb) return null;
-              return renderSegment(`face-b-${a}-${b}`, pa, pb, 'rgba(250, 204, 21, 0.55)', 1.6);
-            })
-          : null}
         {bodyPairs.map(([a, b]) => {
           const pa = mappedPose[a];
           const pb = mappedPose[b];
@@ -411,9 +398,9 @@ export const HandPoseSkeletonOverlay = React.memo(function HandPoseSkeletonOverl
         {mappedPose.map((pt, idx) => {
           if (!pt) return null;
           const isFacePoint = isFullFaceLayout ? idx <= 6 : idx === 0;
-          if (hasDetailedFace && isFacePoint) return null;
-          const isNose = idx === 0;
-          const dotSize = isNose ? 7 : isFacePoint ? 6 : 8;
+          // Keep face clean: only render the smooth 24-point FaceLandmarker contour, never coarse 7-dot pose triangles.
+          if (isFacePoint) return null;
+          const dotSize = 8;
           return (
             <View
               key={`pose-p-${idx}`}
@@ -424,11 +411,7 @@ export const HandPoseSkeletonOverlay = React.memo(function HandPoseSkeletonOverl
                 width: dotSize,
                 height: dotSize,
                 borderRadius: dotSize * 0.5,
-                backgroundColor: isNose
-                  ? 'rgba(250, 204, 21, 0.95)'
-                  : isFacePoint
-                    ? 'rgba(253, 224, 71, 0.85)'
-                    : 'rgba(255, 255, 255, 0.65)',
+                backgroundColor: 'rgba(255, 255, 255, 0.65)',
               }}
             />
           );
@@ -439,7 +422,7 @@ export const HandPoseSkeletonOverlay = React.memo(function HandPoseSkeletonOverl
 
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="none" onLayout={handleLayout}>
-      {size.width > 0 && size.height > 0 && skeleton ? (
+      {!nativeCanvasEnabled && size.width > 0 && size.height > 0 && skeleton ? (
         <>
           {poseNodes}
           {renderFaceContour(

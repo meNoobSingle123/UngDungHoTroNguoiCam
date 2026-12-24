@@ -127,6 +127,16 @@ class SignRecognizerModule(
   }
 
   @ReactMethod
+  fun resetInferenceWindow() {
+    SignRecognizerRuntime.clearInferenceWindow()
+  }
+
+  @ReactMethod
+  fun warmUpModels() {
+    SignRecognizerRuntime.warmUpModels(reactContext)
+  }
+
+  @ReactMethod
   fun setCameraOrientationUnlocked(unlocked: Boolean) {
     val activity = reactContext.currentActivity ?: return
     activity.runOnUiThread {
@@ -200,6 +210,10 @@ class SignCameraPreviewHost(
     scaleType = PreviewView.ScaleType.FILL_CENTER
   }
 
+  val skeletonView: SkeletonOverlayView = SkeletonOverlayView(themedContext).apply {
+    elevation = 2f
+  }
+
   private var facing: String = "front"
   private var isActive: Boolean = false
   private var lastWidth: Int = 0
@@ -233,10 +247,18 @@ class SignCameraPreviewHost(
         LayoutParams.MATCH_PARENT,
       ),
     )
+    addView(
+      skeletonView,
+      ViewGroup.LayoutParams(
+        LayoutParams.MATCH_PARENT,
+        LayoutParams.MATCH_PARENT,
+      ),
+    )
   }
 
   override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
     measureChild(previewView, widthMeasureSpec, heightMeasureSpec)
+    measureChild(skeletonView, widthMeasureSpec, heightMeasureSpec)
     setMeasuredDimension(
       ViewGroup.resolveSize(previewView.measuredWidth, widthMeasureSpec),
       ViewGroup.resolveSize(previewView.measuredHeight, heightMeasureSpec),
@@ -247,11 +269,12 @@ class SignCameraPreviewHost(
     val w = right - left
     val h = bottom - top
     if (w != lastWidth || h != lastHeight || changed) {
-      previewView.measure(
-        MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY),
-        MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY),
-      )
+      val wSpec = MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY)
+      val hSpec = MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY)
+      previewView.measure(wSpec, hSpec)
       previewView.layout(0, 0, w, h)
+      skeletonView.measure(wSpec, hSpec)
+      skeletonView.layout(0, 0, w, h)
       lastWidth = w
       lastHeight = h
     }
@@ -279,11 +302,12 @@ class SignCameraPreviewHost(
 
   private fun syncRuntimeAttachment() {
     if (!isAttachedToWindow || !isActive) {
-      SignRecognizerRuntime.attachPreviewView(themedContext, null, null, facing, false)
+      skeletonView.updateSnapshot(null)
+      SignRecognizerRuntime.attachPreviewView(themedContext, null, null, facing, false, null)
       return
     }
     val owner = themedContext.currentActivity as? LifecycleOwner
-    SignRecognizerRuntime.attachPreviewView(themedContext, previewView, owner, facing, true)
+    SignRecognizerRuntime.attachPreviewView(themedContext, previewView, owner, facing, true, skeletonView)
   }
 
   override fun onAttachedToWindow() {
@@ -294,7 +318,8 @@ class SignCameraPreviewHost(
 
   override fun onDetachedFromWindow() {
     removeCallbacks(measureAndLayoutRunnable)
-    SignRecognizerRuntime.attachPreviewView(themedContext, null, null, facing, false)
+    skeletonView.updateSnapshot(null)
+    SignRecognizerRuntime.attachPreviewView(themedContext, null, null, facing, false, null)
     super.onDetachedFromWindow()
   }
 }
@@ -325,6 +350,6 @@ class SignRecognizerPackage : ReactPackage {
   override fun createViewManagers(
     reactContext: ReactApplicationContext,
   ): List<com.facebook.react.uimanager.ViewManager<*, *>> {
-    return listOf(SignCameraPreviewManager())
+    return listOf(SignCameraPreviewManager(), SketchpadViewManager())
   }
 }

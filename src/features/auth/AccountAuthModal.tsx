@@ -180,7 +180,7 @@ export function AccountAuthModal({
   };
 
   const surfaceBg = highContrast ? theme.colors.surface : '#FFFFFF';
-  const inputBg = highContrast ? theme.colors.bg : '#F8FAFC';
+  const inputBg = highContrast ? theme.colors.bg : '#F5F8FA';
   const borderColor = highContrast ? theme.colors.border : '#CBD5E1';
 
   const titleText =
@@ -197,7 +197,7 @@ export function AccountAuthModal({
         edges={['top', 'bottom']}
         style={[
           styles.root,
-          { backgroundColor: highContrast ? theme.colors.bg : '#F8FAFC' },
+          { backgroundColor: highContrast ? theme.colors.bg : '#F5F8FA' },
         ]}
       >
         {/* Thanh tiêu đề cố định trên cùng */}
@@ -247,7 +247,7 @@ export function AccountAuthModal({
               style={[
                 styles.hideKbBtn,
                 {
-                  backgroundColor: highContrast ? theme.colors.bg : '#EFF6FF',
+                  backgroundColor: highContrast ? theme.colors.bg : '#EDF6FB',
                   borderColor: theme.colors.primary,
                 },
               ]}

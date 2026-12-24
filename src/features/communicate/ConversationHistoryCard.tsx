@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import React, { useMemo, useRef, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import {
   hapticLight,
@@ -25,12 +25,19 @@ export function ConversationHistoryCard(): React.ReactElement {
 
   const [enlargeTarget, setEnlargeTarget] = useState<{ text: string; speaker: 'me' | 'other' } | null>(null);
   const [historyModalOpen, setHistoryModalOpen] = useState(false);
+  const dialogueScrollRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
 
-  const recentEntries = useMemo(() => history.slice(-2), [history]);
+  const recentEntries = useMemo(() => history.slice(-6), [history]);
   const latestEntry = recentEntries.length > 0 ? recentEntries[recentEntries.length - 1] : null;
   const latestMe = useMemo(() => findLatestBySpeaker(history, 'me'), [history]);
   const targetToReplay = latestEntry?.text ?? latestMe?.text ?? null;
   const targetSpeaker: 'me' | 'other' = latestEntry?.speaker ?? 'me';
+  const toolFontSize = Math.min(15, theme.fonts.caption);
+  const toolTextStyle = {
+    fontSize: toolFontSize,
+    lineHeight: Math.round(toolFontSize * 1.3),
+    flexShrink: 1,
+  } as const;
 
   const handleClear = () => {
     hapticWarning();
@@ -53,8 +60,8 @@ export function ConversationHistoryCard(): React.ReactElement {
       <View style={styles.cardHeaderRow}>
         <View style={styles.headerTitleLeft}>
           <Ionicons name="chatbubbles-outline" size={16} color={theme.colors.primary} />
-          <AppText variant="caption" weight="600" color={theme.colors.textMuted}>
-            HỘI THOẠI TRỰC TIẾP
+          <AppText variant="label" weight="600" color={theme.colors.textMuted}>
+            Hội thoại
           </AppText>
         </View>
         <View style={styles.headerRightGroup}>
@@ -63,7 +70,7 @@ export function ConversationHistoryCard(): React.ReactElement {
               style={[
                 styles.flipBadge,
                 {
-                  backgroundColor: highContrast ? theme.colors.bg : '#EFF6FF',
+                  backgroundColor: highContrast ? theme.colors.bg : '#EDF6FB',
                   borderColor: highContrast ? theme.colors.primary : 'transparent',
                   borderWidth: highContrast ? 1 : 0,
                 },
@@ -115,7 +122,7 @@ export function ConversationHistoryCard(): React.ReactElement {
             <View
               style={[
                 styles.emptyIconCircle,
-                { backgroundColor: highContrast ? theme.colors.surface : '#EFF6FF' },
+                { backgroundColor: highContrast ? theme.colors.surface : '#EDF6FB' },
               ]}
             >
               <Ionicons
@@ -134,185 +141,183 @@ export function ConversationHistoryCard(): React.ReactElement {
             </AppText>
           </View>
         ) : (
-          recentEntries.map((item, idx) => {
-            const isNewest = idx === recentEntries.length - 1;
-            const isMe = item.speaker === 'me';
-            return (
-              <View
-                key={item.id}
-                style={[
-                  styles.bubbleRow,
-                  isMe ? styles.bubbleRowMe : styles.bubbleRowOther,
-                ]}
-              >
-                {/* Avatar Người đối diện (bên trái) */}
-                {!isMe ? (
-                  <View
-                    style={[
-                      styles.avatarCircle,
-                      {
-                        backgroundColor: highContrast ? theme.colors.surface : '#FEF3C7',
-                        borderColor: highContrast ? theme.colors.border : '#FDE68A',
-                      },
-                    ]}
-                  >
-                    <Ionicons
-                      name="mic"
-                      size={14}
-                      color={highContrast ? theme.colors.warning : '#D97706'}
-                    />
-                  </View>
-                ) : null}
-
-                {/* Bong bóng tin nhắn tương tác (chạm là đọc lại) */}
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`Đọc lại câu: ${item.text}`}
-                  testID={`history-bubble-${idx}`}
-                  onPress={() => {
-                    hapticLight();
-                    speakVietnamese(item.text, { rate: speechRate });
-                  }}
-                  style={({ pressed }) => [
-                    styles.bubble,
-                    isMe ? styles.bubbleMe : styles.bubbleOther,
-                    {
-                      backgroundColor: isMe
-                        ? highContrast
-                          ? theme.colors.surface
-                          : '#EEF2FF'
-                        : highContrast
-                          ? theme.colors.surface
-                          : '#FFFBEB',
-                      borderColor: isMe
-                        ? highContrast
-                          ? theme.colors.primary
-                          : '#BFDBFE'
-                        : highContrast
-                          ? theme.colors.border
-                          : '#FDE68A',
-                      opacity: pressed ? 0.85 : 1,
-                    },
+          <ScrollView
+            ref={dialogueScrollRef}
+            nestedScrollEnabled
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={styles.dialogueScrollContent}
+            onContentSizeChange={() => {
+              dialogueScrollRef.current?.scrollToEnd({ animated: false });
+            }}
+          >
+            {recentEntries.map((item, idx) => {
+              const isNewest = idx === recentEntries.length - 1;
+              const isMe = item.speaker === 'me';
+              return (
+                <View
+                  key={item.id}
+                  style={[
+                    styles.bubbleRow,
+                    isMe ? styles.bubbleRowMe : styles.bubbleRowOther,
                   ]}
                 >
-                  <View style={styles.speakerTagRow}>
-                    <View style={styles.speakerTag}>
-                      <AppText
-                        variant="caption"
-                        weight="600"
-                        numberOfLines={1}
-                        ellipsizeMode="tail"
-                        style={{ flexShrink: 1 }}
-                        color={
-                          isMe
-                            ? theme.colors.primary
-                            : highContrast
-                              ? theme.colors.warning
-                              : '#B45309'
-                        }
-                      >
-                        {isMe ? 'Tôi' : 'Người đối diện'}
-                      </AppText>
-                      <Ionicons
-                        name="volume-medium-outline"
-                        size={13}
-                        color={
-                          isMe
-                            ? theme.colors.primary
-                            : highContrast
-                              ? theme.colors.warning
-                              : '#B45309'
-                        }
-                      />
-                    </View>
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={`Phóng to câu: ${item.text}`}
-                      testID={`history-bubble-expand-${idx}`}
-                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                      onPress={() => {
-                        hapticLight();
-                        setEnlargeTarget({ text: item.text, speaker: item.speaker });
-                      }}
+                  {/* Avatar Người đối diện (bên trái) */}
+                  {!isMe ? (
+                    <View
                       style={[
-                        styles.bubbleExpandBtn,
+                        styles.avatarCircle,
                         {
-                          backgroundColor: highContrast
-                            ? theme.colors.bg
-                            : isMe
-                              ? '#DBEAFE'
-                              : '#FEF3C7',
+                          backgroundColor: highContrast ? theme.colors.surface : '#FEF3C7',
+                          borderColor: highContrast ? theme.colors.border : '#FDE68A',
                         },
                       ]}
                     >
                       <Ionicons
-                        name="expand-outline"
-                        size={13}
-                        color={
-                          isMe
-                            ? theme.colors.primary
-                            : highContrast
-                              ? theme.colors.warning
-                              : '#B45309'
-                        }
+                        name="mic"
+                        size={14}
+                        color={highContrast ? theme.colors.warning : '#D97706'}
                       />
-                      <AppText
-                        variant="caption"
-                        weight="700"
-                        color={
-                          isMe
-                            ? theme.colors.primary
-                            : highContrast
-                              ? theme.colors.warning
-                              : '#B45309'
-                        }
-                      >
-                        Phóng to
-                      </AppText>
-                    </Pressable>
-                  </View>
-                  <AppText
-                    variant={isNewest ? 'subhead' : 'body'}
-                    weight={isNewest ? '600' : '500'}
-                    color={theme.colors.text}
-                    numberOfLines={3}
-                    ellipsizeMode="tail"
-                  >
-                    {item.text}
-                  </AppText>
-                  {item.text.length > 90 ? (
-                    <AppText
-                      variant="caption"
-                      weight="600"
-                      color={theme.colors.primary}
-                      style={{ marginTop: 2 }}
-                    >
-                      Chạm "Phóng to" để xem trọn câu
-                    </AppText>
+                    </View>
                   ) : null}
-                </Pressable>
 
-                {/* Avatar Tôi (bên phải) */}
-                {isMe ? (
-                  <View
-                    style={[
-                      styles.avatarCircle,
+                  {/* Bong bóng tin nhắn tương tác (chạm là đọc lại) */}
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Đọc lại câu: ${item.text}`}
+                    testID={`history-bubble-${idx}`}
+                    onPress={() => {
+                      hapticLight();
+                      speakVietnamese(item.text, { rate: speechRate });
+                    }}
+                    style={({ pressed }) => [
+                      styles.bubble,
+                      isMe ? styles.bubbleMe : styles.bubbleOther,
                       {
-                        backgroundColor: highContrast ? theme.colors.surface : '#EEF2FF',
-                        borderColor: highContrast ? theme.colors.border : '#BFDBFE',
+                        backgroundColor: isMe
+                          ? highContrast
+                            ? theme.colors.surface
+                            : '#EDF6FB'
+                          : highContrast
+                            ? theme.colors.surface
+                            : '#FFFBEB',
+                        borderColor: isMe
+                          ? highContrast
+                            ? theme.colors.primary
+                            : '#B8D9EC'
+                          : highContrast
+                            ? theme.colors.border
+                            : '#FDE68A',
+                        opacity: pressed ? 0.85 : 1,
                       },
                     ]}
                   >
-                    <Ionicons
-                      name="person"
-                      size={14}
-                      color={highContrast ? theme.colors.primary : '#2563EB'}
-                    />
-                  </View>
-                ) : null}
-              </View>
-            );
-          })
+                    <View style={styles.speakerTagRow}>
+                      <View style={styles.speakerTag}>
+                        <AppText
+                          variant="caption"
+                          weight="600"
+                          numberOfLines={1}
+                          ellipsizeMode="tail"
+                          style={{ flexShrink: 1 }}
+                          color={
+                            isMe
+                              ? theme.colors.primary
+                              : highContrast
+                                ? theme.colors.warning
+                                : '#B45309'
+                          }
+                        >
+                          {isMe ? 'Tôi' : 'Người kia'}
+                        </AppText>
+                        <Ionicons
+                          name="volume-medium-outline"
+                          size={13}
+                          color={
+                            isMe
+                              ? theme.colors.primary
+                              : highContrast
+                                ? theme.colors.warning
+                                : '#B45309'
+                          }
+                        />
+                      </View>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Phóng to câu: ${item.text}`}
+                        testID={`history-bubble-expand-${idx}`}
+                        hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                        onPress={() => {
+                          hapticLight();
+                          setEnlargeTarget({ text: item.text, speaker: item.speaker });
+                        }}
+                        style={({ pressed }) => [
+                          styles.bubbleExpandBtn,
+                          {
+                            backgroundColor: highContrast
+                              ? theme.colors.bg
+                              : isMe
+                                ? '#DCEEF8'
+                                : '#FEF3C7',
+                            opacity: pressed ? 0.7 : 1,
+                          },
+                        ]}
+                      >
+                        <Ionicons
+                          name="expand-outline"
+                          size={14}
+                          color={
+                            isMe
+                              ? theme.colors.primary
+                              : highContrast
+                                ? theme.colors.warning
+                                : '#B45309'
+                          }
+                        />
+                      </Pressable>
+                    </View>
+                    <AppText
+                      variant={isNewest ? 'subhead' : 'body'}
+                      weight={isNewest ? '600' : '500'}
+                      color={theme.colors.text}
+                      numberOfLines={3}
+                      ellipsizeMode="tail"
+                    >
+                      {item.text}
+                    </AppText>
+                    {item.text.length > 90 ? (
+                      <AppText
+                        variant="caption"
+                        weight="600"
+                        color={theme.colors.primary}
+                        style={{ marginTop: 2 }}
+                      >
+                        Chạm "Phóng to" để xem trọn câu
+                      </AppText>
+                    ) : null}
+                  </Pressable>
+
+                  {/* Avatar Tôi (bên phải) */}
+                  {isMe ? (
+                    <View
+                      style={[
+                        styles.avatarCircle,
+                        {
+                          backgroundColor: highContrast ? theme.colors.surface : '#EDF6FB',
+                          borderColor: highContrast ? theme.colors.border : '#B8D9EC',
+                        },
+                      ]}
+                    >
+                      <Ionicons
+                        name="person"
+                        size={14}
+                        color={highContrast ? theme.colors.primary : '#0369A1'}
+                      />
+                    </View>
+                  ) : null}
+                </View>
+              );
+            })}
+          </ScrollView>
         )}
       </View>
 
@@ -323,8 +328,8 @@ export function ConversationHistoryCard(): React.ReactElement {
           style={[
             styles.speakingBar,
             {
-              backgroundColor: highContrast ? theme.colors.bg : '#EFF6FF',
-              borderColor: highContrast ? theme.colors.primary : '#BFDBFE',
+              backgroundColor: highContrast ? theme.colors.bg : '#EDF6FB',
+              borderColor: highContrast ? theme.colors.primary : '#B8D9EC',
             },
           ]}
         >
@@ -375,7 +380,7 @@ export function ConversationHistoryCard(): React.ReactElement {
               backgroundColor: isFlipped180
                 ? highContrast
                   ? theme.colors.bg
-                  : '#EEF2FF'
+                  : '#EDF6FB'
                 : theme.colors.surface,
               borderColor: isFlipped180 ? theme.colors.primary : theme.colors.border,
               borderRadius: theme.radii.subCard,
@@ -393,7 +398,8 @@ export function ConversationHistoryCard(): React.ReactElement {
             weight="600"
             numberOfLines={1}
             adjustsFontSizeToFit
-            minimumFontScale={0.75}
+            minimumFontScale={0.7}
+            style={toolTextStyle}
             color={isFlipped180 ? theme.colors.primary : theme.colors.text}
           >
             {VI_STRINGS.communicate.flip180}
@@ -421,7 +427,14 @@ export function ConversationHistoryCard(): React.ReactElement {
           ]}
         >
           <Ionicons name="expand-outline" size={16} color={theme.colors.text} />
-          <AppText variant="caption" weight="600" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>
+          <AppText
+            variant="caption"
+            weight="600"
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.7}
+            style={toolTextStyle}
+          >
             Phóng to
           </AppText>
         </Pressable>
@@ -443,7 +456,15 @@ export function ConversationHistoryCard(): React.ReactElement {
           ]}
         >
           <Ionicons name="trash-outline" size={16} color={theme.colors.danger} />
-          <AppText variant="caption" weight="600" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} color={theme.colors.danger}>
+          <AppText
+            variant="caption"
+            weight="600"
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.7}
+            style={toolTextStyle}
+            color={theme.colors.danger}
+          >
             {VI_STRINGS.communicate.clear}
           </AppText>
         </Pressable>
@@ -452,8 +473,8 @@ export function ConversationHistoryCard(): React.ReactElement {
       <LargeTextModal
         visible={!!enlargeTarget}
         text={enlargeTarget?.text ?? ''}
-        badgeLabel={enlargeTarget?.speaker === 'other' ? 'Người đối diện' : 'Tôi'}
-        badgeBgColor={enlargeTarget?.speaker === 'other' ? '#FEF3C7' : '#EEF2FF'}
+        badgeLabel={enlargeTarget?.speaker === 'other' ? 'Người kia' : 'Tôi'}
+        badgeBgColor={enlargeTarget?.speaker === 'other' ? '#FEF3C7' : '#EDF6FB'}
         badgeTextColor={enlargeTarget?.speaker === 'other' ? '#B45309' : theme.colors.primary}
         onClose={() => setEnlargeTarget(null)}
       />
@@ -512,10 +533,14 @@ const styles = StyleSheet.create({
     borderRadius: 8,
   },
   dialogueBody: {
-    minHeight: 74,
+    minHeight: 168,
+    maxHeight: 236,
     justifyContent: 'center',
-    gap: 8,
-    paddingVertical: 2,
+    paddingVertical: 4,
+  },
+  dialogueScrollContent: {
+    gap: 10,
+    paddingVertical: 4,
   },
   emptyDialogue: {
     flexDirection: 'row',
@@ -556,11 +581,12 @@ const styles = StyleSheet.create({
     marginBottom: 2,
   },
   bubble: {
-    maxWidth: '80%',
+    minWidth: '52%',
+    maxWidth: '82%',
     borderRadius: 16,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    gap: 2,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    gap: 3,
     borderWidth: 1,
   },
   bubbleMe: {
@@ -585,18 +611,17 @@ const styles = StyleSheet.create({
   },
   bubbleExpandBtn: {
     flexShrink: 0,
-    flexDirection: 'row',
+    width: 28,
+    height: 28,
     alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 999,
+    justifyContent: 'center',
+    borderRadius: 14,
   },
   dialogueToolbar: {
     flexDirection: 'row',
     flexWrap: 'nowrap',
     alignItems: 'stretch',
-    gap: 6,
+    gap: 8,
     paddingTop: 8,
     borderTopWidth: 1,
   },
@@ -604,8 +629,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
     borderRadius: 12,
     borderWidth: 1,
   },
@@ -613,19 +638,21 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    minHeight: 36,
+    minHeight: 32,
     paddingHorizontal: 10,
     paddingVertical: 4,
-    borderRadius: 10,
+    borderRadius: 999,
   },
   toolPill: {
     flex: 1,
-    flexDirection: 'column',
+    minWidth: 0,
+    overflow: 'hidden',
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 2,
-    minHeight: 48,
-    paddingHorizontal: 4,
+    gap: 4,
+    minHeight: 44,
+    paddingHorizontal: 6,
     paddingVertical: 6,
     borderWidth: 1,
   },

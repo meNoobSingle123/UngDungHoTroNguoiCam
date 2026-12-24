@@ -172,7 +172,7 @@ export function TypeSpeechSheet({
           onLayout={onRootLayout}
           style={[
             styles.fullScreenRoot,
-            { backgroundColor: highContrast ? theme.colors.bg : '#F8FAFC' },
+            { backgroundColor: highContrast ? theme.colors.bg : '#F5F8FA' },
           ]}
         >
           {/* Sticky top navigation bar */}
@@ -408,7 +408,7 @@ export function TypeSpeechSheet({
                   {
                     borderColor: theme.colors.primary,
                     borderWidth: 1.5,
-                    backgroundColor: highContrast ? theme.colors.surface : '#EFF6FF',
+                    backgroundColor: highContrast ? theme.colors.surface : '#EDF6FB',
                     opacity: hasTypedText ? (pressed ? 0.85 : 1) : 0.4,
                   },
                 ]}
@@ -682,7 +682,7 @@ export function OtherSpeechSheet({
         onLayout={onRootLayout}
         style={[
           styles.fullScreenRoot,
-          { backgroundColor: highContrast ? theme.colors.bg : '#F8FAFC' },
+          { backgroundColor: highContrast ? theme.colors.bg : '#F5F8FA' },
         ]}
       >
         {/* Sticky top navigation bar */}
@@ -801,8 +801,8 @@ export function OtherSpeechSheet({
               style={[
                 styles.strangerBanner,
                 {
-                  backgroundColor: highContrast ? theme.colors.surface : '#EFF6FF',
-                  borderColor: highContrast ? theme.colors.primary : '#BFDBFE',
+                  backgroundColor: highContrast ? theme.colors.surface : '#EDF6FB',
+                  borderColor: highContrast ? theme.colors.primary : '#B8D9EC',
                 },
               ]}
             >
@@ -945,7 +945,7 @@ export function OtherSpeechSheet({
                   style={[
                     styles.partialChip,
                     {
-                      backgroundColor: highContrast ? theme.colors.surface : '#EFF6FF',
+                      backgroundColor: highContrast ? theme.colors.surface : '#EDF6FB',
                       borderColor: theme.colors.primary,
                     },
                   ]}
@@ -1056,7 +1056,7 @@ export function OtherSpeechSheet({
                     ? theme.colors.danger
                     : highContrast
                       ? theme.colors.surface
-                      : '#EFF6FF',
+                      : '#EDF6FB',
                   borderColor: isListening ? theme.colors.danger : theme.colors.primary,
                   borderWidth: 1.5,
                   opacity: pressed ? 0.88 : 1,

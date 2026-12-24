@@ -106,7 +106,7 @@ export function LargeTextModal({
                   {
                     backgroundColor: highContrast
                       ? theme.colors.bg
-                      : (badgeBgColor ?? '#EEF2FF'),
+                      : (badgeBgColor ?? '#EDF6FB'),
                     borderColor: highContrast ? theme.colors.border : 'transparent',
                     borderWidth: highContrast ? 1 : 0,
                   },
@@ -298,10 +298,10 @@ export function LargeTextModal({
                       backgroundColor: isPinned
                         ? highContrast
                           ? theme.colors.bg
-                          : '#EEF2FF'
+                          : '#EDF6FB'
                         : highContrast
                           ? theme.colors.bg
-                          : '#F8FAFC',
+                          : '#F5F8FA',
                       borderColor: isPinned ? theme.colors.primary : theme.colors.border,
                     },
                   ]}
@@ -333,7 +333,7 @@ export function LargeTextModal({
                   style={[
                     styles.managePill,
                     {
-                      backgroundColor: highContrast ? theme.colors.bg : '#F8FAFC',
+                      backgroundColor: highContrast ? theme.colors.bg : '#F5F8FA',
                       borderColor: theme.colors.border,
                     },
                   ]}
@@ -357,7 +357,7 @@ export function LargeTextModal({
                   style={[
                     styles.managePill,
                     {
-                      backgroundColor: highContrast ? theme.colors.bg : '#EFF6FF',
+                      backgroundColor: highContrast ? theme.colors.bg : '#EDF6FB',
                       borderColor: theme.colors.primary,
                     },
                   ]}

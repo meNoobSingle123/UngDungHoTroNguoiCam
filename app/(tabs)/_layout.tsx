@@ -33,7 +33,7 @@ export default function TabsLayout(): React.ReactElement {
           style={[
             styles.iconWrapper,
             focused && {
-              backgroundColor: highContrast ? theme.colors.primary : '#EFF6FF',
+              backgroundColor: highContrast ? theme.colors.primary : '#EDF6FB',
             },
           ]}
         >
@@ -54,7 +54,7 @@ export default function TabsLayout(): React.ReactElement {
         animation: 'none',
         lazy: false,
         sceneStyle: {
-          backgroundColor: highContrast ? theme.colors.bg : '#F8FAFC',
+          backgroundColor: highContrast ? theme.colors.bg : '#F5F8FA',
         },
         tabBarActiveTintColor: theme.colors.primary,
         tabBarInactiveTintColor: theme.colors.textMuted,

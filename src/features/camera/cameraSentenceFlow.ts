@@ -7,6 +7,7 @@ export const CORRECTION_WINDOW_MS = 30000;
 export const HAND_MISSING_THRESHOLD_MS = 3000;
 export const AUTO_FINISH_HAND_DOWN_MS = 1500;
 export const AUTO_FINISH_IDLE_MS = 2200;
+export const UNCLEAR_NOTICE_TTL_MS = 2200;
 
 export type CameraFlowPhase =
   | 'idle'
@@ -45,6 +46,8 @@ export interface TickOptions {
   autoFinishModifier?: SentenceModifier;
   /** Opens bottom completed-words summary sheet when user lowers hands, even for free word combinations, without forcing immediate auto-speech. */
   pauseOnHandDown?: boolean;
+  /** Optional custom hand-down pause threshold (ms) so multi-word chaining never cuts off prematurely between signs. */
+  handDownFinishMs?: number;
 }
 
 export interface CameraSentenceFlow {
@@ -54,7 +57,7 @@ export interface CameraSentenceFlow {
   handleEvent(event: RecognizerEvent, nowMs: number): CameraSentenceSnapshot;
   removeWordAt(index: number): CameraSentenceSnapshot;
   dropLastWord(): CameraSentenceSnapshot;
-  finishCapture(modifier: SentenceModifier, nowMs: number): CameraSentenceSnapshot;
+  finishCapture(modifier: SentenceModifier, nowMs: number, pauseForManualConfirm?: boolean): CameraSentenceSnapshot;
   stopCapture(): CameraSentenceSnapshot;
   commitReviewNow(nowMs: number): CameraSentenceSnapshot;
   commitFreeText(text: string, nowMs: number): CameraSentenceSnapshot;
@@ -68,6 +71,7 @@ export function createCameraSentenceFlow(
   callbacks: CameraSentenceFlowCallbacks
 ): CameraSentenceFlow {
   const enabledSet = new Set<WordId>(callbacks.enabledWords);
+  let unclearNoticeAtMs: number | null = null;
 
   let snapshot: CameraSentenceSnapshot = {
     phase: 'idle',
@@ -169,7 +173,23 @@ export function createCameraSentenceFlow(
         return snapshot;
       }
 
+      if (event.type === 'candidate') {
+        if (
+          snapshot.notice === VI_STRINGS.camera.unclearPrompt &&
+          enabledSet.has(event.word) &&
+          event.p >= 0.54
+        ) {
+          unclearNoticeAtMs = null;
+          snapshot = {
+            ...snapshot,
+            notice: null,
+          };
+        }
+        return snapshot;
+      }
+
       if (event.type === 'unclear') {
+        unclearNoticeAtMs = nowMs;
         snapshot = {
           ...snapshot,
           experimentalWord: null,
@@ -187,6 +207,19 @@ export function createCameraSentenceFlow(
               label: VI_STRINGS.camera.experimentalLabel,
             },
             notice: null,
+          };
+          return snapshot;
+        }
+        const prevWord =
+          snapshot.composingWords.length > 0
+            ? snapshot.composingWords[snapshot.composingWords.length - 1]?.word
+            : null;
+        if (prevWord === event.word) {
+          snapshot = {
+            ...snapshot,
+            experimentalWord: null,
+            notice: null,
+            lastLockedAtMs: nowMs,
           };
           return snapshot;
         }
@@ -228,7 +261,7 @@ export function createCameraSentenceFlow(
       return snapshot;
     },
 
-    finishCapture(modifier: SentenceModifier, nowMs: number) {
+    finishCapture(modifier: SentenceModifier, nowMs: number, pauseForManualConfirm = false) {
       const built = buildSentence(
         snapshot.composingWords.map((item) => item.word),
         modifier
@@ -247,7 +280,7 @@ export function createCameraSentenceFlow(
         ...snapshot,
         phase: 'reviewing',
         pendingSentence: built.text,
-        reviewDeadlineMs: nowMs + REVIEW_DELAY_MS,
+        reviewDeadlineMs: pauseForManualConfirm ? null : nowMs + REVIEW_DELAY_MS,
         notice: null,
       };
       return snapshot;
@@ -310,30 +343,30 @@ export function createCameraSentenceFlow(
     },
 
     tick(nowMs: number, options?: TickOptions) {
-      if (
-        snapshot.phase === 'capturing' &&
-        options?.pauseOnHandDown &&
-        snapshot.composingWords.length > 0 &&
-        !snapshot.handPresent &&
-        snapshot.handMissingSinceMs !== null &&
-        nowMs - snapshot.handMissingSinceMs >= AUTO_FINISH_HAND_DOWN_MS
-      ) {
-        const mod = options.autoFinishModifier ?? 'none';
-        const built = buildSentence(
-          snapshot.composingWords.map((item) => item.word),
-          mod
-        );
-        snapshot = {
-          ...snapshot,
-          phase: built ? 'reviewing' : 'unmatched_review',
-          pendingSentence: built ? built.text : null,
-          reviewDeadlineMs: null,
-          notice: null,
-        };
-        return snapshot;
-      }
-
-      if (
+      const effectiveHandDownMs = options?.handDownFinishMs ?? AUTO_FINISH_HAND_DOWN_MS;
+      if (options?.pauseOnHandDown) {
+        if (
+          snapshot.phase === 'capturing' &&
+          snapshot.composingWords.length > 0 &&
+          !snapshot.handPresent &&
+          snapshot.handMissingSinceMs !== null &&
+          nowMs - snapshot.handMissingSinceMs >= effectiveHandDownMs
+        ) {
+          const mod = options.autoFinishModifier ?? 'none';
+          const built = buildSentence(
+            snapshot.composingWords.map((item) => item.word),
+            mod
+          );
+          snapshot = {
+            ...snapshot,
+            phase: built ? 'reviewing' : 'unmatched_review',
+            pendingSentence: built ? built.text : null,
+            reviewDeadlineMs: null,
+            notice: null,
+          };
+          return snapshot;
+        }
+      } else if (
         snapshot.phase === 'capturing' &&
         options?.autoFinishModifier !== undefined &&
         snapshot.composingWords.length > 0
@@ -346,7 +379,7 @@ export function createCameraSentenceFlow(
           const handLoweredPause =
             !snapshot.handPresent &&
             snapshot.handMissingSinceMs !== null &&
-            nowMs - snapshot.handMissingSinceMs >= AUTO_FINISH_HAND_DOWN_MS;
+            nowMs - snapshot.handMissingSinceMs >= effectiveHandDownMs;
           const idlePauseAfterLock =
             snapshot.lastLockedAtMs !== null &&
             nowMs - snapshot.lastLockedAtMs >= AUTO_FINISH_IDLE_MS;
@@ -362,6 +395,19 @@ export function createCameraSentenceFlow(
             return snapshot;
           }
         }
+      }
+
+      if (
+        snapshot.phase === 'capturing' &&
+        snapshot.notice === VI_STRINGS.camera.unclearPrompt &&
+        unclearNoticeAtMs !== null &&
+        nowMs - unclearNoticeAtMs >= UNCLEAR_NOTICE_TTL_MS
+      ) {
+        unclearNoticeAtMs = null;
+        snapshot = {
+          ...snapshot,
+          notice: null,
+        };
       }
 
       if (

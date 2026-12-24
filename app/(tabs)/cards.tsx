@@ -213,9 +213,9 @@ export default function CardsTab(): React.ReactElement {
       case 'Di chuyển':
         return { bg: '#E0E7FF', text: '#3730A3' };
       case 'Chào hỏi':
-        return { bg: '#DBEAFE', text: '#1E40AF' };
+        return { bg: '#DCEEF8', text: '#075985' };
       case 'Công việc':
-        return { bg: '#CCFBF1', text: '#115E59' };
+        return { bg: '#CCFBF1', text: '#075985' };
       default:
         return { bg: '#F1F5F9', text: '#334155' };
     }
@@ -248,7 +248,7 @@ export default function CardsTab(): React.ReactElement {
               backgroundColor: isSelected
                 ? highContrast
                   ? theme.colors.surface
-                  : '#EFF6FF'
+                  : '#EDF6FB'
                 : highContrast
                   ? theme.colors.surface
                   : '#FFFFFF',
@@ -323,7 +323,7 @@ export default function CardsTab(): React.ReactElement {
                     ? theme.colors.danger
                     : highContrast
                       ? theme.colors.bg
-                      : '#EEF2FF',
+                      : '#EDF6FB',
                 },
               ]}
             >
@@ -359,10 +359,10 @@ export default function CardsTab(): React.ReactElement {
                   backgroundColor: item.pinned
                     ? highContrast
                       ? theme.colors.surface
-                      : '#EEF2FF'
+                      : '#EDF6FB'
                     : highContrast
                       ? theme.colors.surface
-                      : '#F8FAFC',
+                      : '#F5F8FA',
                 },
               ]}
             >
@@ -394,7 +394,7 @@ export default function CardsTab(): React.ReactElement {
                     styles.actionPill,
                     {
                       minHeight: 48,
-                      backgroundColor: highContrast ? theme.colors.surface : '#F8FAFC',
+                      backgroundColor: highContrast ? theme.colors.surface : '#F5F8FA',
                       borderColor: 'transparent',
                     },
                   ]}
@@ -417,7 +417,7 @@ export default function CardsTab(): React.ReactElement {
                     styles.actionPill,
                     {
                       minHeight: 48,
-                      backgroundColor: highContrast ? theme.colors.surface : '#F8FAFC',
+                      backgroundColor: highContrast ? theme.colors.surface : '#F5F8FA',
                       borderColor: 'transparent',
                     },
                   ]}
@@ -437,7 +437,7 @@ export default function CardsTab(): React.ReactElement {
   );
 
   return (
-    <SafeAreaView edges={['top']} style={[styles.root, { backgroundColor: highContrast ? theme.colors.bg : '#F8FAFC' }]}>
+    <SafeAreaView edges={['top']} style={[styles.root, { backgroundColor: highContrast ? theme.colors.bg : '#F5F8FA' }]}>
       <TopBar title={VI_STRINGS.tabs.cards} />
 
       <View style={styles.body}>
@@ -599,8 +599,8 @@ export default function CardsTab(): React.ReactElement {
 
         {/* Tiêu đề danh sách thẻ + nút Chọn nhiều để xóa đồng thời */}
         <View style={styles.listHeaderRow}>
-          <AppText variant="caption" weight="600" color={theme.colors.textMuted}>
-            DANH SÁCH THẺ ({visibleCards.length})
+          <AppText variant="label" weight="600" color={theme.colors.textMuted}>
+            Thẻ của bạn ({visibleCards.length})
           </AppText>
           {selectablePersonalIds.length > 0 ? (
             <Pressable
@@ -722,7 +722,7 @@ export default function CardsTab(): React.ReactElement {
                 <View
                   style={[
                     styles.emptyIconCircle,
-                    { backgroundColor: highContrast ? theme.colors.surface : '#EFF6FF' },
+                    { backgroundColor: highContrast ? theme.colors.surface : '#EDF6FB' },
                   ]}
                 >
                   <Ionicons name="albums-outline" size={32} color={theme.colors.textMuted} />
@@ -750,7 +750,7 @@ export default function CardsTab(): React.ReactElement {
             edges={['top', 'bottom']}
             style={[
               styles.editorScreenRoot,
-              { backgroundColor: highContrast ? theme.colors.bg : '#F8FAFC' },
+              { backgroundColor: highContrast ? theme.colors.bg : '#F5F8FA' },
             ]}
           >
             {/* Thanh công cụ cố định trên cùng */}
@@ -816,8 +816,8 @@ export default function CardsTab(): React.ReactElement {
               {/* Ô nhập nội dung câu nói + nút Ẩn bàn phím + đếm ký tự */}
               <View style={styles.editorSection}>
                 <View style={styles.editorLabelRow}>
-                  <AppText variant="caption" weight="700" color={theme.colors.textMuted}>
-                    NỘI DUNG CÂU NÓI ({draftContent.length}/140)
+                  <AppText variant="label" weight="600" color={theme.colors.textMuted}>
+                    Nội dung câu nói ({draftContent.length}/140)
                   </AppText>
                   <View style={styles.editorQuickTools}>
                     {draftContent.length > 0 ? (
@@ -844,7 +844,7 @@ export default function CardsTab(): React.ReactElement {
                         style={[
                           styles.editorMiniToolBtn,
                           {
-                            backgroundColor: highContrast ? theme.colors.surface : '#EFF6FF',
+                            backgroundColor: highContrast ? theme.colors.surface : '#EDF6FB',
                             borderColor: theme.colors.primary,
                             borderWidth: 1,
                           },
@@ -884,8 +884,8 @@ export default function CardsTab(): React.ReactElement {
 
               {/* Chọn chủ đề linh hoạt: Không chọn / Chủ đề có sẵn / Tự nhập chủ đề riêng */}
               <View style={styles.editorSection}>
-                <AppText variant="caption" weight="700" color={theme.colors.textMuted}>
-                  CHỦ ĐỀ (KHÔNG BẮT BUỘC)
+                <AppText variant="label" weight="600" color={theme.colors.textMuted}>
+                  Chủ đề (tùy chọn)
                 </AppText>
 
                 <View style={styles.topicSelectRow}>
@@ -955,6 +955,9 @@ export default function CardsTab(): React.ReactElement {
                     style={[
                       styles.filterPill,
                       {
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: 4,
                         backgroundColor: draftTopic === '__custom__' ? theme.colors.primary : highContrast ? theme.colors.surface : '#FFFFFF',
                         borderColor: draftTopic === '__custom__' ? theme.colors.primary : theme.colors.primary,
                       },
@@ -1020,7 +1023,7 @@ export default function CardsTab(): React.ReactElement {
                     color={draftPinned ? theme.colors.primary : theme.colors.textMuted}
                   />
                   <AppText variant="label" weight="600" color={theme.colors.text} style={{ flex: 1 }}>
-                    Ghim sẵn lên Phản hồi nhanh
+                    Ghim lên mục Nói nhanh
                   </AppText>
                   <Ionicons
                     name={draftPinned ? 'checkbox' : 'square-outline'}
@@ -1259,7 +1262,7 @@ const styles = StyleSheet.create({
     gap: 8,
     height: 48,
     borderRadius: 18,
-    shadowColor: '#1D4ED8',
+    shadowColor: '#0369A1',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.2,
     shadowRadius: 10,
@@ -1286,7 +1289,7 @@ const styles = StyleSheet.create({
     width: 52,
     height: 52,
     borderRadius: 26,
-    backgroundColor: '#EFF6FF',
+    backgroundColor: '#EDF6FB',
     alignItems: 'center',
     justifyContent: 'center',
   },

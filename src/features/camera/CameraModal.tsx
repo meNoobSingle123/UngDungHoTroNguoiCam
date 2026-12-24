@@ -18,6 +18,7 @@ import {
   composeVietnameseSentence,
   type NonManualMarkerInput,
 } from './vslSentenceComposer.ts';
+import { useCardsStore } from '../../core/db/cardsStorage.ts';
 import {
   hapticLight,
   hapticSuccess,
@@ -44,6 +45,7 @@ import {
   createNativeRecognizerEngine,
   isNativeRecognizerAvailable,
   setCameraOrientationUnlocked,
+  warmUpRecognizerModels,
   type FaceExpressionData,
 } from './nativeSignRecognizer.ts';
 
@@ -144,6 +146,7 @@ export function CameraModal({
   const [devPanelOpen, setDevPanelOpen] = useState(false);
   const [requestingPerm, setRequestingPerm] = useState(false);
   const [largeTextSentence, setLargeTextSentence] = useState<string | null>(null);
+  const [savedCardSentence, setSavedCardSentence] = useState<string | null>(null);
   const [liveFace, setLiveFace] = useState<FaceExpressionData | null>(null);
   const [capturedNmm, setCapturedNmm] = useState<NonManualMarkerInput | null>(null);
   const [isAppActive, setIsAppActive] = useState(
@@ -156,13 +159,13 @@ export function CameraModal({
     const words = engine.info().enabledWords;
     if (words.length === 0) return '';
     if (words.length <= 8) {
-      return words.map((w) => getWordDisplayText(w)).join(' · ');
+      return words.map((w) => getWordDisplayText(w)).join(', ');
     }
     const preview = words
-      .slice(0, 6)
+      .slice(0, 4)
       .map((w) => getWordDisplayText(w))
-      .join(' · ');
-    return `${words.length} từ Miền Nam sẵn sàng (${preview} · +${words.length - 6} từ khác)`;
+      .join(', ');
+    return `${words.length} ký hiệu quen thuộc (${preview} và ${words.length - 4} từ khác)`;
   }, [engine]);
 
   const refreshPermission = useCallback(async () => {
@@ -171,10 +174,13 @@ export function CameraModal({
 
   useEffect(() => {
     setCameraOrientationUnlocked(visible);
-    if (!visible) {
+    if (visible) {
+      warmUpRecognizerModels();
+    } else {
       setLiveFace(null);
       setCapturedNmm(null);
       setLargeTextSentence(null);
+      setSavedCardSentence(null);
       setSnapshot((prev) => (prev.phase === 'capturing' ? flow.stopCapture() : prev));
     }
     return () => {
@@ -221,6 +227,7 @@ export function CameraModal({
       const t = Date.now();
       const next = flow.tick(t, {
         pauseOnHandDown: true,
+        handDownFinishMs: 2800,
         autoFinishModifier: 'none',
       });
       setSnapshot((prev) => (next !== prev ? next : prev));
@@ -289,7 +296,7 @@ export function CameraModal({
       if (snapshot.composingWords.length === 0) {
         setSnapshot(flow.stopCapture());
       } else {
-        setSnapshot(flow.finishCapture('none', t));
+        setSnapshot(flow.finishCapture('none', t, true));
       }
     } else {
       setSnapshot(flow.startCapture(t));
@@ -378,22 +385,6 @@ export function CameraModal({
             </AppText>
           </View>
 
-          {latestOther ? (
-            <View style={[styles.otherPinnedChip, { backgroundColor: theme.colors.bg, borderColor: theme.colors.primary }]}>
-              <Ionicons name="chatbubble-ellipses" size={14} color={theme.colors.primary} />
-              <AppText
-                testID="camera-other-pinned"
-                variant="caption"
-                bold
-                color={theme.colors.primary}
-                numberOfLines={1}
-                style={{ flexShrink: 1 }}
-              >
-                {VI_STRINGS.camera.otherSaidPrefix} {latestOther.text}
-              </AppText>
-            </View>
-          ) : null}
-
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={VI_STRINGS.camera.closeButton}
@@ -412,6 +403,30 @@ export function CameraModal({
             <Ionicons name="close" size={22} color={theme.colors.text} />
           </Pressable>
         </View>
+
+        {latestOther ? (
+          <View
+            style={[
+              styles.otherPinnedStrip,
+              {
+                backgroundColor: highContrast ? theme.colors.bg : '#EDF6FB',
+                borderBottomColor: highContrast ? theme.colors.primary : '#B8D9EC',
+              },
+            ]}
+          >
+            <Ionicons name="chatbubble-ellipses-outline" size={15} color={theme.colors.primary} />
+            <AppText
+              testID="camera-other-pinned"
+              variant="caption"
+              bold
+              color={theme.colors.primary}
+              numberOfLines={1}
+              style={{ flex: 1 }}
+            >
+              {VI_STRINGS.camera.otherSaidPrefix} {latestOther.text}
+            </AppText>
+          </View>
+        ) : null}
 
         {/* ─── Workspace (Portrait stacked / Landscape side-by-side) ─── */}
         <View
@@ -570,8 +585,8 @@ export function CameraModal({
                             },
                           ]}
                         >
-                          <AppText variant="caption" bold color={highContrast ? '#FFD600' : '#93C5FD'}>
-                            Các từ hỗ trợ nhận diện:
+                          <AppText variant="caption" bold color={highContrast ? '#FFD600' : '#7DD3FC'}>
+                            Hỗ trợ nhận diện ngoại tuyến
                           </AppText>
                           <AppText
                             variant="caption"
@@ -903,6 +918,74 @@ export function CameraModal({
                     </AppText>
                   </Pressable>
                 </View>
+
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    savedCardSentence === snapshot.committedSentence
+                      ? VI_STRINGS.camera.savedAsCardButton
+                      : VI_STRINGS.camera.saveAsCardButton
+                  }
+                  testID="camera-save-card-btn"
+                  disabled={savedCardSentence === snapshot.committedSentence}
+                  onPress={() => {
+                    const text = snapshot.committedSentence?.trim();
+                    if (!text || savedCardSentence === text) return;
+                    useCardsStore.getState().createCard({
+                      content: text.slice(0, 140),
+                      topic: 'Khác',
+                    });
+                    hapticSuccess();
+                    setSavedCardSentence(text);
+                  }}
+                  style={[
+                    styles.reviewActionBtn,
+                    {
+                      flex: 0,
+                      width: '100%',
+                      minHeight: theme.dimensions.minTouchTarget,
+                      borderRadius: theme.radii.button,
+                      backgroundColor:
+                        savedCardSentence === snapshot.committedSentence
+                          ? theme.colors.bg
+                          : highContrast
+                            ? theme.colors.bg
+                            : '#EDF6FB',
+                      borderWidth: 1,
+                      borderColor:
+                        savedCardSentence === snapshot.committedSentence
+                          ? theme.colors.success
+                          : theme.colors.primary,
+                    },
+                  ]}
+                >
+                  <Ionicons
+                    name={
+                      savedCardSentence === snapshot.committedSentence
+                        ? 'checkmark-circle'
+                        : 'bookmark-outline'
+                    }
+                    size={16}
+                    color={
+                      savedCardSentence === snapshot.committedSentence
+                        ? theme.colors.success
+                        : theme.colors.primary
+                    }
+                  />
+                  <AppText
+                    variant="label"
+                    bold
+                    color={
+                      savedCardSentence === snapshot.committedSentence
+                        ? theme.colors.success
+                        : theme.colors.primary
+                    }
+                  >
+                    {savedCardSentence === snapshot.committedSentence
+                      ? VI_STRINGS.camera.savedAsCardButton
+                      : VI_STRINGS.camera.saveAsCardButton}
+                  </AppText>
+                </Pressable>
               </View>
             ) : showCompletedSheet ? (
               <View
@@ -918,15 +1001,18 @@ export function CameraModal({
                 ]}
               >
                 <View style={styles.sheetHeaderRow}>
-                  <AppText variant="caption" bold color={theme.colors.textMuted}>
-                    CÁC TỪ VỪA NHẬN (chạm từ sai để bỏ)
+                  <AppText variant="label" bold color={theme.colors.textMuted}>
+                    Các từ vừa nhận (chạm từ sai để bỏ)
                   </AppText>
                 </View>
 
                 <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={styles.horizontalWordRibbon}
+                  showsVerticalScrollIndicator={false}
+                  style={{ maxHeight: 96 }}
+                  contentContainerStyle={[
+                    styles.horizontalWordRibbon,
+                    { flexWrap: 'wrap' },
+                  ]}
                   testID="completed-words-scroll"
                 >
                   {snapshot.composingWords.map((item, idx) => (
@@ -1049,102 +1135,125 @@ export function CameraModal({
                 testID="camera-controls-bar"
                 style={[styles.controlsRow, isLandscape && styles.controlsColumnLandscape]}
               >
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={
-                    isCapturing ? VI_STRINGS.camera.stopButton : VI_STRINGS.camera.startButton
-                  }
-                  testID="camera-toggle-capture-btn"
-                  onPress={handleToggleCapture}
-                  style={({ pressed }) => [
-                    styles.primaryActionGrow,
-                    isLandscape && styles.primaryActionLandscape,
-                    {
-                      minHeight: theme.dimensions.primaryActionMinHeight,
-                      borderRadius: theme.radii.button,
-                      backgroundColor: isCapturing ? theme.colors.danger : theme.colors.primary,
-                      opacity: pressed ? 0.9 : 1,
-                      ...(highContrast ? {} : theme.shadows.card),
-                    },
-                  ]}
-                >
-                  <Ionicons
-                    name={isCapturing ? 'stop-circle' : 'play'}
-                    size={isLandscape ? 24 : 20}
-                    color={isCapturing ? theme.colors.onDanger : theme.colors.onPrimary}
-                  />
-                  <AppText
-                    variant={isLandscape ? 'label' : 'body'}
-                    bold
-                    color={isCapturing ? theme.colors.onDanger : theme.colors.onPrimary}
-                    style={isLandscape ? styles.centerText : undefined}
-                  >
-                    {isCapturing ? VI_STRINGS.camera.stopButton : VI_STRINGS.camera.startButton}
-                  </AppText>
-                </Pressable>
+                {isCapturing ? (
+                  <>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={VI_STRINGS.camera.stopButton}
+                      testID="camera-toggle-capture-btn"
+                      onPress={handleToggleCapture}
+                      style={({ pressed }) => [
+                        styles.primaryActionGrow,
+                        isLandscape && styles.primaryActionLandscape,
+                        {
+                          minHeight: theme.dimensions.primaryActionMinHeight,
+                          borderRadius: theme.radii.button,
+                          backgroundColor: theme.colors.danger,
+                          opacity: pressed ? 0.9 : 1,
+                          ...(highContrast ? {} : theme.shadows.card),
+                        },
+                      ]}
+                    >
+                      <Ionicons
+                        name="stop-circle"
+                        size={isLandscape ? 24 : 20}
+                        color={theme.colors.onDanger}
+                      />
+                      <AppText
+                        variant={isLandscape ? 'label' : 'body'}
+                        bold
+                        color={theme.colors.onDanger}
+                        style={isLandscape ? styles.centerText : undefined}
+                      >
+                        {VI_STRINGS.camera.stopButton}
+                      </AppText>
+                    </Pressable>
 
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={VI_STRINGS.camera.dropWordButton}
-                  onPress={() => {
-                    hapticLight();
-                    setSnapshot(flow.dropLastWord());
-                  }}
-                  style={({ pressed }) => [
-                    styles.compactSecondaryBtn,
-                    isLandscape && styles.compactSecondaryBtnLandscape,
-                    {
-                      minHeight: theme.dimensions.primaryActionMinHeight,
-                      borderRadius: theme.radii.button,
-                      backgroundColor: theme.colors.surface,
-                      borderWidth: 1,
-                      borderColor: theme.colors.border,
-                      opacity: pressed ? 0.88 : 1,
-                    },
-                  ]}
-                >
-                  <Ionicons name="backspace-outline" size={18} color={theme.colors.text} />
-                  <AppText variant="caption" bold color={theme.colors.text} style={isLandscape ? styles.centerText : undefined}>
-                    {VI_STRINGS.camera.dropWordButton}
-                  </AppText>
-                </Pressable>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={VI_STRINGS.camera.dropWordButton}
+                      onPress={() => {
+                        hapticLight();
+                        setSnapshot(flow.dropLastWord());
+                      }}
+                      style={({ pressed }) => [
+                        styles.compactSecondaryBtn,
+                        isLandscape && styles.compactSecondaryBtnLandscape,
+                        {
+                          minHeight: theme.dimensions.primaryActionMinHeight,
+                          borderRadius: theme.radii.button,
+                          backgroundColor: theme.colors.surface,
+                          borderWidth: 1,
+                          borderColor: theme.colors.border,
+                          opacity: pressed ? 0.88 : 1,
+                        },
+                      ]}
+                    >
+                      <Ionicons name="backspace-outline" size={18} color={theme.colors.text} />
+                      <AppText variant="caption" bold color={theme.colors.text} style={isLandscape ? styles.centerText : undefined}>
+                        {VI_STRINGS.camera.dropWordButton}
+                      </AppText>
+                    </Pressable>
 
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={VI_STRINGS.camera.correctButton}
-                  disabled={!canCorrect}
-                  onPress={() => {
-                    hapticWarning();
-                    flow.correctLastSentence(Date.now());
-                    setSnapshot(flow.getSnapshot());
-                  }}
-                  style={({ pressed }) => [
-                    styles.compactSecondaryBtn,
-                    isLandscape && styles.compactSecondaryBtnLandscape,
-                    {
-                      minHeight: theme.dimensions.primaryActionMinHeight,
-                      borderRadius: theme.radii.button,
-                      backgroundColor: canCorrect ? theme.colors.warning : theme.colors.surface,
-                      borderWidth: 1,
-                      borderColor: canCorrect ? theme.colors.warning : theme.colors.border,
-                      opacity: !canCorrect ? 0.55 : pressed ? 0.88 : 1,
-                    },
-                  ]}
-                >
-                  <Ionicons
-                    name="arrow-undo"
-                    size={18}
-                    color={canCorrect ? theme.colors.onPrimary : theme.colors.textMuted}
-                  />
-                  <AppText
-                    variant="caption"
-                    bold
-                    color={canCorrect ? theme.colors.onPrimary : theme.colors.textMuted}
-                    style={isLandscape ? styles.centerText : undefined}
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={VI_STRINGS.camera.correctButton}
+                      disabled={!canCorrect}
+                      onPress={() => {
+                        hapticWarning();
+                        flow.correctLastSentence(Date.now());
+                        setSnapshot(flow.getSnapshot());
+                      }}
+                      style={({ pressed }) => [
+                        styles.compactSecondaryBtn,
+                        isLandscape && styles.compactSecondaryBtnLandscape,
+                        {
+                          minHeight: theme.dimensions.primaryActionMinHeight,
+                          borderRadius: theme.radii.button,
+                          backgroundColor: canCorrect ? theme.colors.warning : theme.colors.surface,
+                          borderWidth: 1,
+                          borderColor: canCorrect ? theme.colors.warning : theme.colors.border,
+                          opacity: !canCorrect ? 0.55 : pressed ? 0.88 : 1,
+                        },
+                      ]}
+                    >
+                      <Ionicons
+                        name="arrow-undo"
+                        size={18}
+                        color={canCorrect ? theme.colors.onPrimary : theme.colors.textMuted}
+                      />
+                      <AppText
+                        variant="caption"
+                        bold
+                        color={canCorrect ? theme.colors.onPrimary : theme.colors.textMuted}
+                        style={isLandscape ? styles.centerText : undefined}
+                      >
+                        {VI_STRINGS.camera.correctButton}
+                      </AppText>
+                    </Pressable>
+                  </>
+                ) : (
+                  <View
+                    style={[
+                      styles.idleHintBar,
+                      {
+                        backgroundColor: theme.colors.surface,
+                        borderColor: theme.colors.border,
+                        borderRadius: theme.radii.button,
+                      },
+                    ]}
                   >
-                    {VI_STRINGS.camera.correctButton}
-                  </AppText>
-                </Pressable>
+                    <Ionicons name="shield-checkmark-outline" size={18} color={theme.colors.primary} />
+                    <AppText
+                      variant="caption"
+                      color={theme.colors.textMuted}
+                      style={{ flex: 1 }}
+                      numberOfLines={2}
+                    >
+                      Hình ảnh chỉ xử lý trên máy, không lưu video và không gửi ra ngoài.
+                    </AppText>
+                  </View>
+                )}
               </View>
             )}
           </View>
@@ -1187,15 +1296,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  otherPinnedChip: {
-    flex: 1,
+  otherPinnedStrip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    borderWidth: 1,
-    borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
+    gap: 6,
+    borderBottomWidth: 1,
+    paddingHorizontal: 14,
+    paddingVertical: 6,
   },
   closeCircle: {
     borderRadius: 24,
@@ -1383,6 +1490,15 @@ const styles = StyleSheet.create({
   controlsRow: {
     flexDirection: 'row',
     gap: 8,
+  },
+  idleHintBar: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
   },
   controlsColumnLandscape: {
     flex: 1,

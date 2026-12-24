@@ -412,6 +412,20 @@ export function composeVietnameseSentence(
     }
   }
 
+  // Special case: when `tu_choi` or `dong_y` is used with a subject and no other predicate
+  // (e.g. "Xin lỗi, tôi từ chối." / "Tôi đồng ý."), promote it to verb slot so it follows the subject.
+  if (
+    buckets.subject.length > 0 &&
+    buckets.verb.length === 0 &&
+    buckets.modal.length === 0 &&
+    buckets.state.length === 0 &&
+    buckets.response.some((r) => r === 'tu_choi' || r === 'dong_y')
+  ) {
+    const promoted = buckets.response.filter((r) => r === 'tu_choi' || r === 'dong_y');
+    buckets.response = buckets.response.filter((r) => r !== 'tu_choi' && r !== 'dong_y');
+    buckets.verb.push(...promoted);
+  }
+
   // Special case: if `bac_si` appears after `can`/`muon`/`dau`/`giup_do` and `toi` (or another subject) is already present,
   // treat `bac_si` as the object of the sentence ("Mẹ bị đau, cần bác sĩ" / "Tôi cần bác sĩ") rather than a second subject.
   if (buckets.subject.length >= 2 && buckets.subject.includes('bac_si')) {

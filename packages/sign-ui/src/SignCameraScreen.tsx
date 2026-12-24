@@ -103,9 +103,11 @@ export function SignCameraScreen({
       ? 'Chưa bật camera'
       : !active
         ? facingLabel ?? 'Sẵn sàng'
-        : snapshot.handPresent
-          ? 'Đang nhận ký hiệu'
-          : 'Đưa tay vào khung';
+        : snapshot.state === 'starting'
+          ? 'Đang khởi động nhận diện...'
+          : snapshot.handPresent
+            ? 'Đang nhận ký hiệu'
+            : 'Đưa tay vào khung';
 
   /** State indicator dot color */
   const stateDotColor =
@@ -138,11 +140,12 @@ export function SignCameraScreen({
   const candidateWord = snapshot.candidate?.word ?? null;
   const candidateP = snapshot.candidate?.p ?? 0;
   const candidateMargin = snapshot.candidate ? snapshot.candidate.p - snapshot.candidate.p2 : 0;
+  const isLargeVocab = engineInfo.enabledWords.length > 50;
   const isLockingCandidate =
     snapshot.candidate !== null &&
     !snapshot.candidate.isExperimental &&
-    candidateP >= 0.72 &&
-    candidateMargin >= 0.15;
+    ((candidateP >= 0.65 && candidateMargin >= 0.15) ||
+      (isLargeVocab && candidateP >= 0.54 && candidateMargin >= 0.26));
 
   useEffect(() => {
     if (!candidateWord) {
@@ -153,11 +156,8 @@ export function SignCameraScreen({
     }
 
     if (!isLockingCandidate) {
-      // Weak/ambiguous attempt: show honest partial fill capped below 65% instead of faking a 100% lock bar.
       activeHoldKeyRef.current = null;
       holdProgressAnim.stopAnimation();
-      const clampedWeak = Math.max(0.12, Math.min(0.65, candidateP));
-      holdProgressAnim.setValue(clampedWeak);
       return;
     }
 
@@ -176,6 +176,15 @@ export function SignCameraScreen({
     return () => {
       holdProgressAnim.stopAnimation();
     };
+  }, [candidateWord, isLockingCandidate, holdProgressAnim]);
+
+  useEffect(() => {
+    if (!candidateWord || isLockingCandidate) {
+      return;
+    }
+    // Weak/ambiguous attempt: show honest partial fill capped below 65% without interrupting a locking hold bar.
+    const clampedWeak = Math.max(0.12, Math.min(0.65, candidateP));
+    holdProgressAnim.setValue(clampedWeak);
   }, [candidateWord, candidateP, isLockingCandidate, holdProgressAnim]);
 
   const holdTranslateX = holdProgressAnim.interpolate({

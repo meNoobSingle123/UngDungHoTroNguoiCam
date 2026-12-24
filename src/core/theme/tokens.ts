@@ -14,11 +14,11 @@ export interface ThemePalette {
 
 export const LIGHT_COLORS: ThemePalette = {
   bg: '#FFFFFF',
-  surface: '#F8FAFC',
-  border: '#E2E8F0',
-  text: '#0F172A',
-  textMuted: '#475569',
-  primary: '#1D4ED8',
+  surface: '#F5F8FA',
+  border: '#D5E1EA',
+  text: '#0F1F2E',
+  textMuted: '#475C6E',
+  primary: '#0369A1',
   onPrimary: '#FFFFFF',
   success: '#166534',
   warning: '#92400E',

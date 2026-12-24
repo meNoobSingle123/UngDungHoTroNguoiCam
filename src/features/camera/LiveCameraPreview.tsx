@@ -85,7 +85,7 @@ export function LiveCameraPreview({
           facing={facing === 'back' ? 'back' : 'front'}
           active={active}
         />
-        <HandPoseSkeletonOverlay skeleton={skeleton} active={active} />
+        <HandPoseSkeletonOverlay skeleton={skeleton} active={active} nativeCanvasEnabled />
       </View>
     );
   }

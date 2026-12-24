@@ -24,7 +24,7 @@ export const DEFAULT_WORD_LOCK_CONFIG: WordLockConfig = {
   minHoldMs: 500,
   cooldownMs: 700,
   unclearAttemptMinProb: 0.25,
-  holdGraceMs: 360,
+  holdGraceMs: 420,
 };
 
 export function argmax(values: readonly number[]): number {
@@ -176,8 +176,16 @@ export class WordLockDecoder {
     }
 
     const isEnabled = this.enabledSet.has(bestWord);
-    const passesConfidenceShape =
+    const standardPass =
       p1 >= this.config.threshold && p1 - p2 >= this.config.margin;
+    // In large-vocabulary (50+ class) softmax trained with label smoothing/Mixup, genuine signs
+    // can peak in 0.54-0.66 on real home cameras while clearly dominating #2 (>= 0.26 margin) and `none` (<= 0.10).
+    const highDominancePass =
+      this.labels.length > 50 &&
+      p1 >= Math.max(0.54, this.config.threshold - 0.13) &&
+      p1 - p2 >= Math.max(0.26, this.config.margin * 1.625) &&
+      probs[0] <= 0.1;
+    const passesConfidenceShape = standardPass || highDominancePass;
     const passesEntry = isEnabled && passesConfidenceShape;
 
     // Lower hysteresis thresholds keep an active hold steady across dynamic motion arcs & angle dips.
@@ -262,6 +270,17 @@ export class WordLockDecoder {
   }
 
   public stepLogits(logits: readonly number[], tMs: number): RecognizerEvent[] {
+    // On the 451-class bundle, exclude under-sampled disabled tail heads (>= 406, <= 5 test clips)
+    // from softmax competition while preserving `none` and all well-trained classes (1..405).
+    if (logits.length > 406 && this.labels.length === logits.length) {
+      const masked = logits.slice();
+      for (let i = 406; i < masked.length; i += 1) {
+        if (!this.enabledSet.has(this.labels[i])) {
+          masked[i] = -30;
+        }
+      }
+      return this.stepProbabilities(softmax(masked), tMs);
+    }
     return this.stepProbabilities(softmax(logits), tMs);
   }
 }

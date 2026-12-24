@@ -31,7 +31,7 @@ class FaceExpressionAnalyzer {
   companion object {
     private const val TAG = "HandTalkFaceNMM"
     private const val FACE_TASK_PATH = "mediapipe/face_landmarker.task"
-    private const val FRAME_STRIDE = 4
+    private const val FRAME_STRIDE = 8
     private const val EMA_ALPHA = 0.45f
     private const val HEAD_SHAKE_WINDOW_MS = 950L
     private const val HEAD_SHAKE_HOLD_MS = 1600L
@@ -48,9 +48,11 @@ class FaceExpressionAnalyzer {
     )
   }
 
+  private val lock = Any()
   private var faceLandmarker: FaceLandmarker? = null
   private var initAttempted = false
   private var frameCounter = 0
+  private var lastFaceTimestampMs = 0L
 
   // Smoothed blendshape channels
   private var emaSmile = 0f
@@ -61,9 +63,10 @@ class FaceExpressionAnalyzer {
   // Head-shake negation tracker (oscillating yaw reversals within 950ms)
   private data class TimedYaw(val tMs: Long, val yawDeg: Float)
   private val yawHistory = ArrayDeque<TimedYaw>()
-  private var negationUntilMs = 0L
+  @Volatile private var negationUntilMs = 0L
 
-  // Cached latest snapshot reused between strided frames
+  // Cached latest snapshot reused between async face cycles
+  @Volatile
   private var lastSnapshot = FaceExpressionSnapshot(
     expression = "neutral",
     confidence = 0f,
@@ -84,10 +87,11 @@ class FaceExpressionAnalyzer {
             .setDelegate(Delegate.CPU)
             .build()
         )
-        .setRunningMode(RunningMode.IMAGE)
+        .setRunningMode(RunningMode.VIDEO)
         .setNumFaces(1)
         .setMinFaceDetectionConfidence(0.45f)
         .setMinFacePresenceConfidence(0.45f)
+        .setMinTrackingConfidence(0.45f)
         .setOutputFaceBlendshapes(true)
         .setOutputFacialTransformationMatrixes(true)
         .build()
@@ -101,41 +105,72 @@ class FaceExpressionAnalyzer {
   }
 
   fun reset() {
-    frameCounter = 0
-    emaSmile = 0f
-    emaTense = 0f
-    emaBrowRaise = 0f
-    emaSurprise = 0f
-    yawHistory.clear()
-    negationUntilMs = 0L
-    lastSnapshot = FaceExpressionSnapshot("neutral", 0f, false, false, 0f, null)
+    synchronized(lock) {
+      frameCounter = 0
+      emaSmile = 0f
+      emaTense = 0f
+      emaBrowRaise = 0f
+      emaSurprise = 0f
+      yawHistory.clear()
+      negationUntilMs = 0L
+      lastSnapshot = FaceExpressionSnapshot("neutral", 0f, false, false, 0f, null)
+    }
   }
 
   fun close() {
-    try {
-      faceLandmarker?.close()
-    } catch (_: Throwable) {
+    synchronized(lock) {
+      try {
+        faceLandmarker?.close()
+      } catch (_: Throwable) {
+      }
+      faceLandmarker = null
+      initAttempted = false
+      frameCounter = 0
+      emaSmile = 0f
+      emaTense = 0f
+      emaBrowRaise = 0f
+      emaSurprise = 0f
+      yawHistory.clear()
+      negationUntilMs = 0L
+      lastSnapshot = FaceExpressionSnapshot("neutral", 0f, false, false, 0f, null)
     }
-    faceLandmarker = null
-    initAttempted = false
-    reset()
   }
 
   fun latest(): FaceExpressionSnapshot = lastSnapshot
 
-  fun analyzeIfDue(mpImage: MPImage, tNowMs: Long): FaceExpressionSnapshot {
+  fun latestAt(tNowMs: Long): FaceExpressionSnapshot {
+    val snap = lastSnapshot
+    val activeNeg = tNowMs <= negationUntilMs
+    return if (activeNeg != snap.isNegation) snap.copy(isNegation = activeNeg) else snap
+  }
+
+  fun isLoaded(): Boolean = faceLandmarker != null
+
+  fun analyzeNow(mpImage: MPImage, tNowMs: Long): FaceExpressionSnapshot = synchronized(lock) {
+    val detector = faceLandmarker ?: return lastSnapshot
+    val ts = maxOf(tNowMs, lastFaceTimestampMs + 1L)
+    lastFaceTimestampMs = ts
+    runDetectionLocked(detector, mpImage, ts)
+  }
+
+  fun analyzeIfDue(mpImage: MPImage, tNowMs: Long): FaceExpressionSnapshot = synchronized(lock) {
     val detector = faceLandmarker ?: return lastSnapshot
     frameCounter += 1
     if (frameCounter % FRAME_STRIDE != 1 && frameCounter > 1) {
-      val activeNeg = tNowMs <= negationUntilMs
-      if (activeNeg != lastSnapshot.isNegation) {
-        lastSnapshot = lastSnapshot.copy(isNegation = activeNeg)
-      }
-      return lastSnapshot
+      return latestAt(tNowMs)
     }
+    val ts = maxOf(tNowMs, lastFaceTimestampMs + 1L)
+    lastFaceTimestampMs = ts
+    runDetectionLocked(detector, mpImage, ts)
+  }
 
+  private fun runDetectionLocked(
+    detector: FaceLandmarker,
+    mpImage: MPImage,
+    tNowMs: Long,
+  ): FaceExpressionSnapshot {
     val result = try {
-      detector.detect(mpImage)
+      detector.detectForVideo(mpImage, tNowMs)
     } catch (_: Throwable) {
       return lastSnapshot
     }

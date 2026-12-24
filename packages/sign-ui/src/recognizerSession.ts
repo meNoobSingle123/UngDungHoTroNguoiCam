@@ -77,12 +77,17 @@ export function reduceRecognizerEvent(
   enabledWords?: ReadonlySet<WordId>
 ): RecognizerSessionSnapshot {
   switch (event.type) {
-    case 'state':
+    case 'state': {
+      const resetTransient = event.state === 'idle' || event.state === 'starting';
       return {
         ...prev,
         state: event.state,
         errorMessage: event.state === 'error' ? (event.message ?? 'Lỗi bộ nhận diện') : null,
+        candidate: resetTransient ? null : prev.candidate,
+        experimentalWord: resetTransient ? null : prev.experimentalWord,
+        statusNotice: resetTransient ? null : prev.statusNotice,
       };
+    }
     case 'hand':
       return {
         ...prev,

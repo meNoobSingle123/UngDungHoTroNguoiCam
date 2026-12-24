@@ -312,10 +312,14 @@ describe('UI Screens & MockEngine integration (Jest / RNTL)', () => {
     expect(onSelectReply).toHaveBeenCalledTimes(1);
     await unmount();
 
-    // With conversation entries: keep latest 2 bubbles & single-row 4-button toolbar
+    // With conversation entries: keep latest 6 scrollable bubbles & single-row toolbar
     useSystemStore.getState().addHistoryEntry('me', 'Câu cũ đã trượt lên');
     useSystemStore.getState().addHistoryEntry('other', 'Xin chào bác sĩ');
     useSystemStore.getState().addHistoryEntry('me', 'Tôi bị đau họng');
+    useSystemStore.getState().addHistoryEntry('other', 'Bạn đau mấy ngày rồi?');
+    useSystemStore.getState().addHistoryEntry('me', 'Khoảng hai ngày ạ');
+    useSystemStore.getState().addHistoryEntry('other', 'Để tôi khám cho bạn');
+    useSystemStore.getState().addHistoryEntry('me', 'Cảm ơn bác sĩ nhiều');
 
     const speech = require('expo-speech');
     speech.speak.mockClear();
@@ -329,7 +333,7 @@ describe('UI Screens & MockEngine integration (Jest / RNTL)', () => {
     const RN = require('react-native');
     const toolbar = screen.getByTestId('dialogue-toolbar');
     expect(RN.StyleSheet.flatten(toolbar.props.style).flexWrap).toBe('nowrap');
-    expect(screen.queryByTestId('history-bubble-2')).toBeNull();
+    expect(screen.queryByTestId('history-bubble-6')).toBeNull();
 
     // Tap bubble directly to speak
     await fireEvent.press(screen.getByTestId('history-bubble-0'));
@@ -341,9 +345,9 @@ describe('UI Screens & MockEngine integration (Jest / RNTL)', () => {
     speech.speak.mockClear();
     // Redundant replay button is removed; tapping latest chat bubble speaks it directly
     expect(screen.queryByTestId('replay-btn')).toBeNull();
-    await fireEvent.press(screen.getByTestId('history-bubble-1'));
+    await fireEvent.press(screen.getByTestId('history-bubble-5'));
     expect(speech.speak).toHaveBeenCalledWith(
-      'Tôi bị đau họng',
+      'Cảm ơn bác sĩ nhiều',
       expect.objectContaining({ language: 'vi-VN' })
     );
 
@@ -451,9 +455,9 @@ describe('UI Screens & MockEngine integration (Jest / RNTL)', () => {
     );
 
     // 3 un-numbered sections visible
-    expect(screen.getByText('HỘI THOẠI TRỰC TIẾP')).toBeTruthy();
-    expect(screen.getByText('PHẢN HỒI NHANH')).toBeTruthy();
-    expect(screen.getByText('CHỌN CÁCH GIAO TIẾP')).toBeTruthy();
+    expect(screen.getByText('Hội thoại')).toBeTruthy();
+    expect(screen.getByText('Nói nhanh')).toBeTruthy();
+    expect(screen.getByText('Chọn cách nói')).toBeTruthy();
 
     // All 3 main action buttons meet DESIGN.md >= 96dp requirement
     for (const id of ['open-camera-btn', 'open-type-sheet-btn', 'open-other-sheet-btn']) {
@@ -545,10 +549,10 @@ describe('UI Screens & MockEngine integration (Jest / RNTL)', () => {
       </ThemeProvider>
     );
 
-    expect(screen.getByText('HIỂN THỊ & DỄ NHÌN')).toBeTruthy();
-    expect(screen.getByText('GIỌNG ĐỌC TIẾNG VIỆT (OFFLINE)')).toBeTruthy();
-    expect(screen.getByText('KHẨN CẤP (SOS)')).toBeTruthy();
-    expect(screen.getByText('DỮ LIỆU & HƯỚNG DẪN')).toBeTruthy();
+    expect(screen.getByText('Hiển thị')).toBeTruthy();
+    expect(screen.getByText('Giọng đọc tiếng Việt')).toBeTruthy();
+    expect(screen.getByText('Hỗ trợ khẩn cấp')).toBeTruthy();
+    expect(screen.getByText('Dữ liệu và hướng dẫn')).toBeTruthy();
     expect(screen.getByTestId('settings-privacy-box')).toBeTruthy();
     expect(screen.getByTestId('settings-camera-perm-btn')).toBeTruthy();
     expect(screen.getByTestId('settings-mic-perm-btn')).toBeTruthy();
@@ -1385,5 +1389,194 @@ describe('UI Screens & MockEngine integration (Jest / RNTL)', () => {
       RN.NativeModules.HandTalkSignVideo = origMod;
       RN.requireNativeComponent = origReq;
     }
+  });
+
+  test('Live-QA accessibility & copy regressions: SOS single-line at x2.1, short Người kia label, exact Dictionary Tập Camera count (39), and honest notes label', async () => {
+    useSystemStore.setState({ fontLevel: 'max', highContrast: true });
+    useSystemStore.getState().addHistoryEntry('other', 'Đợi một chút');
+
+    try {
+      // 1. SosButton compact keeps "SOS" single-line & fitted even at x2.1 + high contrast
+      const { unmount: unmountSos } = await render(
+        <ThemeProvider>
+          <SosButton compact />
+        </ThemeProvider>
+      );
+      const sosLabel = screen.getByText('SOS');
+      expect(sosLabel.props.numberOfLines).toBe(1);
+      expect(sosLabel.props.adjustsFontSizeToFit).toBe(true);
+      await unmountSos();
+
+      // 2. ConversationHistoryCard uses concise "Người kia" label & caps 3-col toolbar fontSize <= 15 at x2.1
+      const RN = require('react-native');
+      const { unmount: unmountConv } = await render(
+        <ThemeProvider>
+          <ConversationHistoryCard />
+        </ThemeProvider>
+      );
+      expect(screen.getByText('Người kia')).toBeTruthy();
+      expect(screen.queryByText('Người đối diện')).toBeNull();
+      const flipTextStyle = RN.StyleSheet.flatten(screen.getByText('Lật 180°').props.style);
+      expect(flipTextStyle.fontSize).toBeLessThanOrEqual(15);
+      await unmountConv();
+
+      // 3. DictionaryTab filter pill displays exact catalog count (39) instead of raw 343 model total
+      const { unmount: unmountDict } = await render(
+        <ThemeProvider>
+          <DictionaryTab />
+        </ThemeProvider>
+      );
+      expect(screen.getByText('Tập Camera (39)')).toBeTruthy();
+      expect(screen.queryByText('Tập Camera (343)')).toBeNull();
+      await unmountDict();
+
+      // 4. Honest QIPEDC reference heading
+      expect(VI_STRINGS.dictionary.learnerNotesTitle).toBe('Ghi chú đối chiếu');
+    } finally {
+      await act(async () => {
+        useSystemStore.setState({ fontLevel: 'medium', highContrast: false });
+      });
+    }
+  });
+
+  test('CommunicateTab 1-tap Intro button speaks + opens 180-deg LargeTextModal and HandPoseSkeletonOverlay respects nativeCanvasEnabled', async () => {
+    const { HandPoseSkeletonOverlay } = require('../../src/features/camera/HandPoseSkeletonOverlay.tsx');
+    const { unmount } = await render(
+      <ThemeProvider>
+        <CommunicateTab />
+      </ThemeProvider>
+    );
+    const introBtn = screen.getByTestId('communicate-intro-btn');
+    await act(async () => {
+      fireEvent.press(introBtn);
+    });
+    expect(useSystemStore.getState().history.some((h) => h.text.includes('người khiếm thính'))).toBe(true);
+    expect(screen.getByTestId('large-text-presenter-modal')).toBeTruthy();
+    await unmount();
+
+    // When nativeCanvasEnabled is true, JS overlay still renders FramingCoachHint without mounting bone Views
+    const { unmount: unmountOverlay } = await render(
+      <ThemeProvider>
+        <HandPoseSkeletonOverlay
+          active
+          nativeCanvasEnabled
+          skeleton={{
+            facing: 'front',
+            imgWidth: 192,
+            imgHeight: 256,
+            meanLuma: 30,
+            leftHand: Array(42).fill(0.5),
+            rightHand: Array(42).fill(0.5),
+            posePoints: Array(39).fill(0.5),
+          }}
+        />
+      </ThemeProvider>
+    );
+    expect(screen.getByTestId('camera-framing-hint')).toBeTruthy();
+    await unmountOverlay();
+  });
+
+  test('CommunicateTab opens Number & Money 180-deg pad and Sketchpad 180-deg sheet cleanly', async () => {
+    const {
+      formatNumberDisplay,
+      formatNumberSpeech,
+    } = require('../../src/features/communicate/NumberMoneySheet.tsx');
+    expect(formatNumberDisplay('50000', 'money')).toBe('50.000 đ');
+    expect(formatNumberSpeech('50000', 'money')).toBe('50.000 đồng');
+    expect(formatNumberDisplay('0912345678', 'phone')).toBe('0912 345 678');
+    expect(formatNumberSpeech('0912345678', 'phone')).toBe('Số điện thoại: 0 9 1 2, 3 4 5, 6 7 8');
+    expect(formatNumberDisplay('1205', 'plain')).toBe('1205');
+    expect(formatNumberSpeech('', 'money')).toBe('');
+
+    const speech = require('expo-speech');
+    speech.speak.mockClear();
+
+    const { unmount } = await render(
+      <ThemeProvider>
+        <CommunicateTab />
+      </ThemeProvider>
+    );
+
+    // 1. Open Số & Tiền pad, type 5 + 0 + .000 -> 50.000 đ, speak & log history
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('open-number-sheet-btn'));
+    });
+    expect(screen.getByTestId('number-money-sheet')).toBeTruthy();
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('numkey-5'));
+      fireEvent.press(screen.getByTestId('numkey-0'));
+      fireEvent.press(screen.getByTestId('numkey-000'));
+    });
+    expect(screen.getByTestId('number-display-value')).toHaveTextContent('50.000 đ');
+
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('number-sheet-flip-btn'));
+      fireEvent.press(screen.getByTestId('number-speak-btn'));
+    });
+    expect(speech.speak).toHaveBeenCalledWith('50.000 đồng', expect.any(Object));
+    expect(useSystemStore.getState().history.some((h) => h.text === '50.000 đ')).toBe(true);
+
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('number-sheet-close-btn'));
+    });
+    expect(screen.queryByTestId('number-money-sheet')).toBeNull();
+
+    // 2. Open Bảng vẽ tay, toggle width/color/undo/clear/180° flip, and close
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('open-sketch-sheet-btn'));
+    });
+    expect(screen.getByTestId('sketchpad-sheet')).toBeTruthy();
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('sketch-ink-blue'));
+      fireEvent.press(screen.getByTestId('sketchpad-width-btn'));
+      fireEvent.press(screen.getByTestId('sketchpad-undo-btn'));
+      fireEvent.press(screen.getByTestId('sketchpad-clear-btn'));
+      fireEvent.press(screen.getByTestId('sketchpad-flip-btn'));
+      fireEvent.press(screen.getByTestId('sketchpad-close-btn'));
+    });
+    expect(screen.queryByTestId('sketchpad-sheet')).toBeNull();
+    await unmount();
+  });
+
+  test('DictionaryTab launches 5-word Camera Practice Challenge and completes a round cleanly', async () => {
+    const { pickPracticeWords } = require('../../src/features/dictionary/PracticeChallengeModal.tsx');
+    const { DICTIONARY_CATALOG } = require('../../src/features/dictionary/dictionaryDetails.ts');
+    const first5 = pickPracticeWords(DICTIONARY_CATALOG, 5);
+    expect(first5).toHaveLength(5);
+    expect(new Set(first5.map((w: any) => w.id)).size).toBe(5);
+    const second5 = pickPracticeWords(
+      DICTIONARY_CATALOG,
+      5,
+      new Set(first5.map((w: any) => w.id))
+    );
+    expect(second5).toHaveLength(5);
+    expect(second5.every((w: any) => !first5.some((f: any) => f.id === w.id))).toBe(true);
+
+    const { unmount } = await render(
+      <ThemeProvider>
+        <DictionaryTab />
+      </ThemeProvider>
+    );
+
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('dict-practice-challenge-btn'));
+    });
+    expect(screen.getByTestId('practice-challenge-modal')).toBeTruthy();
+    expect(screen.getByTestId('practice-target-word')).toBeTruthy();
+
+    // Skip 5 words to reach end-of-round summary card
+    for (let i = 0; i < 5; i += 1) {
+      await act(async () => {
+        fireEvent.press(screen.getByTestId('practice-skip-btn'));
+      });
+    }
+    expect(screen.getByTestId('practice-summary-card')).toBeTruthy();
+    expect(screen.getByText('Hoàn thành 0/5 từ!')).toBeTruthy();
+
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('practice-finish-btn'));
+    });
+    expect(screen.queryByTestId('practice-challenge-modal')).toBeNull();
+    await unmount();
   });
 });

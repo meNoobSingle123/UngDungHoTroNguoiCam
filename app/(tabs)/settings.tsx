@@ -209,7 +209,7 @@ export default function SettingsTab(): React.ReactElement {
   return (
     <SafeAreaView
       edges={['top']}
-      style={[styles.root, { backgroundColor: highContrast ? theme.colors.bg : '#F8FAFC' }]}
+      style={[styles.root, { backgroundColor: highContrast ? theme.colors.bg : '#F5F8FA' }]}
     >
       <TopBar title={VI_STRINGS.tabs.settings} showSos={false} />
 
@@ -260,8 +260,8 @@ export default function SettingsTab(): React.ReactElement {
 
         {/* Hiển thị & Dễ nhìn */}
         <View style={styles.groupWrapper}>
-          <AppText variant="caption" weight="600" color={theme.colors.textMuted} style={styles.groupLabel}>
-            HIỂN THỊ & DỄ NHÌN
+          <AppText variant="label" weight="600" color={theme.colors.textMuted} style={styles.groupLabel}>
+            Hiển thị
           </AppText>
 
           <View style={[styles.card, cardSurfaceStyle]}>
@@ -322,14 +322,14 @@ export default function SettingsTab(): React.ReactElement {
               style={[
                 styles.previewRow,
                 {
-                  backgroundColor: highContrast ? theme.colors.bg : '#F8FAFC',
+                  backgroundColor: highContrast ? theme.colors.bg : '#F5F8FA',
                   borderColor: highContrast ? theme.colors.border : '#E2E8F0',
                 },
               ]}
             >
               <Ionicons name="eye-outline" size={16} color={theme.colors.textMuted} />
-              <AppText variant="body" weight="500" color={theme.colors.text} numberOfLines={1} style={{ flex: 1 }}>
-                Chào bạn, tôi đang dùng ứng dụng giao tiếp.
+              <AppText variant="body" weight="500" color={theme.colors.text} style={{ flex: 1 }}>
+                Xin chào, rất vui được gặp bạn.
               </AppText>
             </View>
 
@@ -414,8 +414,8 @@ export default function SettingsTab(): React.ReactElement {
 
         {/* Giọng đọc tiếng Việt */}
         <View style={styles.groupWrapper}>
-          <AppText variant="caption" weight="600" color={theme.colors.textMuted} style={styles.groupLabel}>
-            GIỌNG ĐỌC TIẾNG VIỆT (OFFLINE)
+          <AppText variant="label" weight="600" color={theme.colors.textMuted} style={styles.groupLabel}>
+            Giọng đọc tiếng Việt
           </AppText>
 
           <View style={[styles.card, cardSurfaceStyle]}>
@@ -424,7 +424,7 @@ export default function SettingsTab(): React.ReactElement {
               style={[
                 styles.voiceStatusBox,
                 {
-                  backgroundColor: highContrast ? theme.colors.bg : '#F8FAFC',
+                  backgroundColor: highContrast ? theme.colors.bg : '#F5F8FA',
                   borderColor: highContrast ? theme.colors.border : '#E2E8F0',
                 },
               ]}
@@ -601,8 +601,8 @@ export default function SettingsTab(): React.ReactElement {
               style={({ pressed }) => [
                 styles.compactBtn,
                 {
-                  backgroundColor: highContrast ? theme.colors.bg : '#EFF6FF',
-                  borderColor: highContrast ? theme.colors.border : '#DBEAFE',
+                  backgroundColor: highContrast ? theme.colors.bg : '#EDF6FB',
+                  borderColor: highContrast ? theme.colors.border : '#DCEEF8',
                   opacity: pressed ? 0.88 : 1,
                 },
               ]}
@@ -617,8 +617,8 @@ export default function SettingsTab(): React.ReactElement {
 
         {/* Khẩn cấp (SOS) */}
         <View style={styles.groupWrapper}>
-          <AppText variant="caption" weight="600" color={theme.colors.textMuted} style={styles.groupLabel}>
-            KHẨN CẤP (SOS)
+          <AppText variant="label" weight="600" color={theme.colors.textMuted} style={styles.groupLabel}>
+            Hỗ trợ khẩn cấp
           </AppText>
 
           <View style={[styles.card, cardSurfaceStyle]}>
@@ -633,7 +633,7 @@ export default function SettingsTab(): React.ReactElement {
             >
               <View style={{ flex: 1, gap: 2 }}>
                 <AppText variant="subhead" weight="700" color={theme.colors.danger}>
-                  BÁO ĐỘNG SOS
+                  Báo động SOS
                 </AppText>
                 <AppText variant="caption" weight="500" color={theme.colors.textMuted}>
                   Nhấn giữ nút đỏ 1,5 giây để phát tín hiệu màn hình
@@ -658,7 +658,7 @@ export default function SettingsTab(): React.ReactElement {
                   {
                     fontSize: theme.fonts.label,
                     color: theme.colors.text,
-                    backgroundColor: highContrast ? theme.colors.bg : '#F8FAFC',
+                    backgroundColor: highContrast ? theme.colors.bg : '#F5F8FA',
                     borderColor: highContrast ? theme.colors.border : '#E2E8F0',
                   },
                 ]}
@@ -685,8 +685,8 @@ export default function SettingsTab(): React.ReactElement {
 
         {/* Dữ liệu & Hướng dẫn */}
         <View style={styles.groupWrapper}>
-          <AppText variant="caption" weight="600" color={theme.colors.textMuted} style={styles.groupLabel}>
-            DỮ LIỆU & HƯỚNG DẪN
+          <AppText variant="label" weight="600" color={theme.colors.textMuted} style={styles.groupLabel}>
+            Dữ liệu và hướng dẫn
           </AppText>
 
           <View style={[styles.card, cardSurfaceStyle]}>
@@ -764,7 +764,7 @@ export default function SettingsTab(): React.ReactElement {
                           ? theme.colors.primary
                           : highContrast
                             ? theme.colors.bg
-                            : '#EFF6FF',
+                            : '#EDF6FB',
                     },
                   ]}
                 >
@@ -877,7 +877,7 @@ export default function SettingsTab(): React.ReactElement {
                     style={[
                       styles.accountSecondaryBtn,
                       {
-                        backgroundColor: highContrast ? theme.colors.bg : '#F8FAFC',
+                        backgroundColor: highContrast ? theme.colors.bg : '#F5F8FA',
                         borderColor: theme.colors.primary,
                       },
                     ]}
@@ -952,7 +952,7 @@ export default function SettingsTab(): React.ReactElement {
                       style={[
                         styles.accountSecondaryBtn,
                         {
-                          backgroundColor: highContrast ? theme.colors.bg : '#F8FAFC',
+                          backgroundColor: highContrast ? theme.colors.bg : '#F5F8FA',
                           borderColor: theme.colors.border,
                         },
                       ]}
@@ -971,7 +971,7 @@ export default function SettingsTab(): React.ReactElement {
                       style={[
                         styles.accountConfirmBox,
                         {
-                          backgroundColor: highContrast ? theme.colors.bg : '#F8FAFC',
+                          backgroundColor: highContrast ? theme.colors.bg : '#F5F8FA',
                           borderColor: theme.colors.border,
                         },
                       ]}
@@ -1103,7 +1103,7 @@ export default function SettingsTab(): React.ReactElement {
                 styles.privacySectionBox,
                 {
                   borderTopColor: highContrast ? theme.colors.border : '#F1F5F9',
-                  backgroundColor: highContrast ? theme.colors.bg : '#F8FAFC',
+                  backgroundColor: highContrast ? theme.colors.bg : '#F5F8FA',
                   borderColor: highContrast ? theme.colors.border : '#E2E8F0',
                 },
               ]}
@@ -1259,7 +1259,7 @@ export default function SettingsTab(): React.ReactElement {
               style={({ pressed }) => [
                 styles.compactBtn,
                 {
-                  backgroundColor: highContrast ? theme.colors.bg : '#F8FAFC',
+                  backgroundColor: highContrast ? theme.colors.bg : '#F5F8FA',
                   borderColor: highContrast ? theme.colors.border : '#E2E8F0',
                   opacity: pressed ? 0.88 : 1,
                 },

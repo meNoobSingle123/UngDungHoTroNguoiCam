@@ -45,6 +45,8 @@ export interface RecognizerSkeletonFrame {
 export interface NativeHandTalkRecognizerModule {
   startCameraAndModel(facing: 'front' | 'back', windowMs: number): Promise<void>;
   stopCameraAndModel(): Promise<void>;
+  resetInferenceWindow?(): void;
+  warmUpModels?(): void;
   setCameraOrientationUnlocked?(unlocked: boolean): void;
   verifyGoldenSample?(framesIn: number[][]): Promise<number[]>;
   addListener?(eventName: string): void;
@@ -126,6 +128,13 @@ export function setCameraOrientationUnlocked(unlocked: boolean): void {
   }
 }
 
+export function warmUpRecognizerModels(): void {
+  const mod = getNativeRecognizerModule();
+  if (mod && typeof mod.warmUpModels === 'function') {
+    mod.warmUpModels();
+  }
+}
+
 export function subscribeSkeletonOverlay(
   onFrame: (frame: RecognizerSkeletonFrame) => void,
   nativeModuleOverride?: NativeHandTalkRecognizerModule | null,
@@ -191,6 +200,8 @@ export function createNativeDriver(
       nativeModule as unknown as ConstructorParameters<typeof NativeEventEmitter>[0]
     );
   let subs: Array<Pick<EmitterSubscription, 'remove'>> = [];
+  let opQueue: Promise<void> = Promise.resolve();
+  let runEpoch = 0;
 
   const clearSubscriptions = () => {
     for (const sub of subs) {
@@ -199,40 +210,65 @@ export function createNativeDriver(
     subs = [];
   };
 
-  return {
-    async startCameraAndModel(opts) {
-      clearSubscriptions();
-      subs.push(
-        emitter.addListener('HandTalkRecognizerLogits', (rawPayload: unknown) => {
-          const payload = (rawPayload ?? {}) as Record<string, unknown>;
-          const logits = Array.isArray(payload.logits) ? (payload.logits as number[]) : [];
-          const tMs = typeof payload.tMs === 'number' ? payload.tMs : Date.now();
-          const fps = typeof payload.fps === 'number' ? payload.fps : 0;
-          const handPresent = Boolean(payload.handPresent);
-          opts.onFrameLogits(logits, tMs, fps, handPresent);
-        })
-      );
-      subs.push(
-        emitter.addListener('HandTalkRecognizerError', (rawPayload: unknown) => {
-          const payload = (rawPayload ?? {}) as Record<string, unknown>;
-          const message =
-            typeof payload.message === 'string' && payload.message.trim().length > 0
-              ? payload.message
-              : 'Lỗi bộ nhận diện offline.';
-          opts.onError(message);
-        })
-      );
+  const enqueue = (task: () => Promise<void>): Promise<void> => {
+    const next = opQueue.then(task, task);
+    opQueue = next.catch(() => {});
+    return next;
+  };
 
-      try {
-        await nativeModule.startCameraAndModel(opts.facing, opts.meta.windowMs);
-      } catch (error) {
+  return {
+    startCameraAndModel(opts) {
+      const myEpoch = ++runEpoch;
+      return enqueue(async () => {
+        if (runEpoch !== myEpoch) {
+          return;
+        }
         clearSubscriptions();
-        throw error;
-      }
+        subs.push(
+          emitter.addListener('HandTalkRecognizerLogits', (rawPayload: unknown) => {
+            if (runEpoch !== myEpoch) return;
+            const payload = (rawPayload ?? {}) as Record<string, unknown>;
+            const logits = Array.isArray(payload.logits) ? (payload.logits as number[]) : [];
+            const tMs = typeof payload.tMs === 'number' ? payload.tMs : Date.now();
+            const fps = typeof payload.fps === 'number' ? payload.fps : 0;
+            const handPresent = Boolean(payload.handPresent);
+            opts.onFrameLogits(logits, tMs, fps, handPresent);
+          })
+        );
+        subs.push(
+          emitter.addListener('HandTalkRecognizerError', (rawPayload: unknown) => {
+            if (runEpoch !== myEpoch) return;
+            const payload = (rawPayload ?? {}) as Record<string, unknown>;
+            const message =
+              typeof payload.message === 'string' && payload.message.trim().length > 0
+                ? payload.message
+                : 'Lỗi bộ nhận diện offline.';
+            opts.onError(message);
+          })
+        );
+
+        try {
+          await nativeModule.startCameraAndModel(opts.facing, opts.meta.windowMs);
+        } catch (error) {
+          if (runEpoch === myEpoch) {
+            clearSubscriptions();
+          }
+          throw error;
+        }
+      });
     },
-    async stop() {
-      clearSubscriptions();
-      await nativeModule.stopCameraAndModel();
+    stop() {
+      const myEpoch = ++runEpoch;
+      return enqueue(async () => {
+        if (runEpoch !== myEpoch) {
+          return;
+        }
+        clearSubscriptions();
+        await nativeModule.stopCameraAndModel();
+      });
+    },
+    resetInferenceWindow() {
+      nativeModule.resetInferenceWindow?.();
     },
   };
 }

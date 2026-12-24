@@ -19,11 +19,17 @@ import {
   DICTIONARY_GROUP_LABELS,
   type DictionaryCatalogEntry,
 } from '../../src/features/dictionary/dictionaryDetails.ts';
+import { PracticeChallengeModal } from '../../src/features/dictionary/PracticeChallengeModal.tsx';
 import { getAvailableDictionaryVideoIds } from '../../src/features/dictionary/SignVideoPlayer.tsx';
 
 const ENABLED_WORD_SET = new Set<string>(
   (recognizerMeta.words ?? []).filter((w) => w.enabled).map((w) => w.id)
 );
+
+const CAMERA_READY_DICT_WORDS = DICTIONARY_CATALOG.filter((w) =>
+  ENABLED_WORD_SET.has(w.id)
+);
+const CAMERA_READY_DICT_COUNT = CAMERA_READY_DICT_WORDS.length;
 
 const GROUP_LABELS = DICTIONARY_GROUP_LABELS;
 
@@ -35,6 +41,7 @@ export default function DictionaryTab(): React.ReactElement {
   const [selectedGroup, setSelectedGroup] = useState<string | undefined>(undefined);
   const [onlyWithVideo, setOnlyWithVideo] = useState(false);
   const [onlyCameraReady, setOnlyCameraReady] = useState(false);
+  const [challengeOpen, setChallengeOpen] = useState(false);
   const [videoIds, setVideoIds] = useState<Set<string>>(() => new Set());
   const lastNavAtRef = useRef(0);
 
@@ -127,7 +134,7 @@ export default function DictionaryTab(): React.ReactElement {
             <View
               style={[
                 styles.wordIconBadge,
-                { backgroundColor: highContrast ? theme.colors.bg : '#EFF6FF' },
+                { backgroundColor: highContrast ? theme.colors.bg : '#EDF6FB' },
               ]}
             >
               <Ionicons
@@ -140,7 +147,7 @@ export default function DictionaryTab(): React.ReactElement {
               <AppText variant="subhead" weight="700" color={theme.colors.text}>
                 {item.vi}
               </AppText>
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 5, alignItems: 'center' }}>
                 <View
                   style={[
                     styles.groupBadge,
@@ -195,7 +202,7 @@ export default function DictionaryTab(): React.ReactElement {
   );
 
   return (
-    <SafeAreaView edges={['top']} style={[styles.root, { backgroundColor: highContrast ? theme.colors.bg : '#F8FAFC' }]}>
+    <SafeAreaView edges={['top']} style={[styles.root, { backgroundColor: highContrast ? theme.colors.bg : '#F5F8FA' }]}>
       <TopBar title={VI_STRINGS.tabs.dictionary} />
 
       <View style={styles.body}>
@@ -361,7 +368,7 @@ export default function DictionaryTab(): React.ReactElement {
                 weight="600"
                 color={onlyCameraReady ? theme.colors.onPrimary : theme.colors.text}
               >
-                {`Tập Camera (${ENABLED_WORD_SET.size})`}
+                {`Tập Camera (${CAMERA_READY_DICT_COUNT})`}
               </AppText>
             </Pressable>
 
@@ -403,6 +410,44 @@ export default function DictionaryTab(): React.ReactElement {
           </ScrollView>
         </View>
 
+        {/* Thẻ Luyện tập 5 từ với Camera gọn 1 hàng, tối ưu không gian danh sách */}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={VI_STRINGS.dictionary.challengeBannerTitle}
+          testID="dict-practice-challenge-btn"
+          onPress={() => setChallengeOpen(true)}
+          style={({ pressed }) => [
+            styles.challengeBanner,
+            {
+              backgroundColor: highContrast ? theme.colors.surface : '#EDF6FB',
+              borderColor: highContrast ? theme.colors.primary : '#BAE6FD',
+              opacity: pressed ? 0.88 : 1,
+            },
+          ]}
+        >
+          <View
+            style={[
+              styles.challengeIconCircle,
+              { backgroundColor: highContrast ? theme.colors.bg : '#FFFFFF' },
+            ]}
+          >
+            <Ionicons name="sparkles-outline" size={20} color={theme.colors.primary} />
+          </View>
+          <View style={{ flex: 1, gap: 1 }}>
+            <AppText variant="label" weight="700" color={theme.colors.text} numberOfLines={1}>
+              {VI_STRINGS.dictionary.challengeBannerTitle}
+            </AppText>
+            <AppText variant="caption" color={theme.colors.textMuted} numberOfLines={1}>
+              {VI_STRINGS.dictionary.challengeBannerSub}
+            </AppText>
+          </View>
+          <View style={[styles.challengeCtaPill, { backgroundColor: theme.colors.primary }]}>
+            <AppText variant="caption" weight="700" color={theme.colors.onPrimary}>
+              {VI_STRINGS.dictionary.challengeStartBtn}
+            </AppText>
+          </View>
+        </Pressable>
+
         {/* Số lượng từ vựng hiển thị */}
         <View style={styles.summaryRow}>
           <AppText variant="caption" weight="600" color={theme.colors.textMuted}>
@@ -432,6 +477,14 @@ export default function DictionaryTab(): React.ReactElement {
           }
         />
       </View>
+
+      {challengeOpen ? (
+        <PracticeChallengeModal
+          visible={challengeOpen}
+          cameraReadyWords={CAMERA_READY_DICT_WORDS}
+          onClose={() => setChallengeOpen(false)}
+        />
+      ) : null}
     </SafeAreaView>
   );
 }
@@ -518,13 +571,13 @@ const styles = StyleSheet.create({
   wordTileLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 14,
+    gap: 12,
     flex: 1,
   },
   wordIconBadge: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 42,
+    height: 42,
+    borderRadius: 21,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -534,9 +587,30 @@ const styles = StyleSheet.create({
   },
   groupBadge: {
     alignSelf: 'flex-start',
-    paddingHorizontal: 8,
+    paddingHorizontal: 7,
     paddingVertical: 2,
     borderRadius: 6,
+  },
+  challengeBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 16,
+    borderWidth: 1,
+  },
+  challengeIconCircle: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  challengeCtaPill: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 999,
   },
   tileRightAction: {
     paddingLeft: 8,

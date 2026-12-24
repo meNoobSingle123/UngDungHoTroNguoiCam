@@ -18,7 +18,7 @@ export function TopBar({ title, showSos = true }: TopBarProps): React.ReactEleme
     <View
       style={[
         styles.container,
-        { backgroundColor: theme.isHighContrast ? theme.colors.bg : '#F8FAFC' },
+        { backgroundColor: theme.isHighContrast ? theme.colors.bg : '#F5F8FA' },
       ]}
     >
       <View style={styles.row}>

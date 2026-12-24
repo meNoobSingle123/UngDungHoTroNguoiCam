@@ -4,20 +4,20 @@
   "windowMs": 1000,
   "steps": 30,
   "features": 310,
-  "threshold": 0.8,
-  "margin": 0.2,
+  "threshold": 0.67,
+  "margin": 0.16,
   "minHoldMs": 500,
   "cooldownMs": 700,
   "words": [
     {
       "id": "xin_chao",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "cam_on",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "xin_loi",
@@ -27,7 +27,7 @@
     {
       "id": "toi",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "cho",
@@ -37,7 +37,7 @@
     {
       "id": "co",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "khong_can",
@@ -52,12 +52,12 @@
     {
       "id": "an",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "uong",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "nuoc",
@@ -72,27 +72,27 @@
     {
       "id": "can",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "pho",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "dau",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "bac_si",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "giup_do",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "di",
@@ -112,7 +112,7 @@
     {
       "id": "dong_y",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "tu_choi",
@@ -122,7 +122,7 @@
     {
       "id": "dung",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "sai",
@@ -132,32 +132,32 @@
     {
       "id": "nghe",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "noi_chuyen",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "me",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "em",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "kham_benh",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "met",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "nghi_ngoi",
@@ -187,12 +187,12 @@
     {
       "id": "truong_hoc",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "nha_tro",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "taxi",
@@ -202,7 +202,7 @@
     {
       "id": "o_to",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "xa",
@@ -217,7 +217,7 @@
     {
       "id": "ghet",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "bay_gio",
@@ -227,7 +227,7 @@
     {
       "id": "nhanh",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "dien_thoai",
@@ -252,12 +252,12 @@
     {
       "id": "chay",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "ngay",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "nang_2",
@@ -307,7 +307,7 @@
     {
       "id": "lanh",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "co_2",
@@ -322,7 +322,7 @@
     {
       "id": "quat_dung",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "may_giat",
@@ -332,7 +332,7 @@
     {
       "id": "hep",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "con_heo",
@@ -347,7 +347,7 @@
     {
       "id": "ngay_nha_giao_viet_nam",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "mau_vang",
@@ -392,7 +392,7 @@
     {
       "id": "tivi",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "noi",
@@ -412,7 +412,7 @@
     {
       "id": "mau_nau",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "di_2",
@@ -452,7 +452,7 @@
     {
       "id": "cua_so",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "chau",
@@ -482,12 +482,12 @@
     {
       "id": "goi_dau",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "gio",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "bac",
@@ -497,7 +497,7 @@
     {
       "id": "noi_com_dien",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "ngot",
@@ -507,7 +507,7 @@
     {
       "id": "ngay_quoc_te_phu_nu",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "ho_hang",
@@ -532,7 +532,7 @@
     {
       "id": "cai_chao",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "banh_tet",
@@ -557,7 +557,7 @@
     {
       "id": "cai_cua",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "do_dung",
@@ -567,7 +567,7 @@
     {
       "id": "ong_noi",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "tuong",
@@ -587,7 +587,7 @@
     {
       "id": "le_tan",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "chu",
@@ -602,17 +602,17 @@
     {
       "id": "dong_ho_deo_tay",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "ong_ngoai",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "vo",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "thang_muoi",
@@ -632,12 +632,12 @@
     {
       "id": "men",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "mua_kho",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "luoi_bieng",
@@ -647,7 +647,7 @@
     {
       "id": "cung",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "cai_ghe",
@@ -662,7 +662,7 @@
     {
       "id": "chia_khoa",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "thanh_pho",
@@ -672,7 +672,7 @@
     {
       "id": "phoi_do",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "ngan_hang",
@@ -692,12 +692,12 @@
     {
       "id": "bong_ro",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "xe_dap",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "thu_hai",
@@ -707,17 +707,17 @@
     {
       "id": "thoi_tiet",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "thang_muoi_hai",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "sieu_thi",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "quan_ca_phe",
@@ -737,32 +737,32 @@
     {
       "id": "cong_vien",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "con_cho",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "cham_chap",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "but_chi",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "bong_chuyen",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "bao_cao",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "on_ao",
@@ -777,7 +777,7 @@
     {
       "id": "trung",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "trung_thu",
@@ -797,37 +797,37 @@
     {
       "id": "thang_muoi_mot",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "tham_lam",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "qua_man",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "han_quoc",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "hai_huoc",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "cam_trai",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "bun",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "dep_vat",
@@ -842,17 +842,17 @@
     {
       "id": "trung_quoc",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "thang_hai",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "tham_an",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "nem",
@@ -867,7 +867,7 @@
     {
       "id": "mem",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "mau_hong",
@@ -877,22 +877,22 @@
     {
       "id": "lam_bai_tap",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "laptop",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "keo",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "hay_khen",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "du",
@@ -902,7 +902,7 @@
     {
       "id": "cho_2",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "yen_tinh",
@@ -912,17 +912,17 @@
     {
       "id": "thoi_gian",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "thuoc_ke",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "thong_minh",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "them",
@@ -942,27 +942,27 @@
     {
       "id": "sach",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "qua_dia_cau",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "nhat_ban",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "nhay_cao",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "ngoan",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "mua_xuan",
@@ -977,7 +977,7 @@
     {
       "id": "khong_cho",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "doi",
@@ -992,17 +992,17 @@
     {
       "id": "binh_minh",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "viet_nam",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "tre",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "thu_nam",
@@ -1012,7 +1012,7 @@
     {
       "id": "thang_nam",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "thang_ba",
@@ -1032,27 +1032,27 @@
     {
       "id": "ngay_quoc_te_lao_dong",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "ngheo",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "my",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "mu_bao_hiem",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "may_tinh_cam_tay",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "may_chieu",
@@ -1067,7 +1067,7 @@
     {
       "id": "mau_xanh_la_cay",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "mau_tim",
@@ -1082,7 +1082,7 @@
     {
       "id": "goi_dau_2",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "gan",
@@ -1097,7 +1097,7 @@
     {
       "id": "dien_vien",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "con_rua",
@@ -1112,7 +1112,7 @@
     {
       "id": "ban_phim",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "ba_ngoai",
@@ -1122,7 +1122,7 @@
     {
       "id": "xin",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "vang_loi",
@@ -1132,7 +1132,7 @@
     {
       "id": "thu_bay",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "thang_tu",
@@ -1147,7 +1147,7 @@
     {
       "id": "thang_bay",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "thang",
@@ -1162,12 +1162,12 @@
     {
       "id": "phut",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "ngui",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "man",
@@ -1177,7 +1177,7 @@
     {
       "id": "mua_2",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "mua_mua",
@@ -1187,32 +1187,32 @@
     {
       "id": "mau_cam",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "lun",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "hu",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "hoang_hon",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "cam_thay",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "con_de",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "chong",
@@ -1237,12 +1237,12 @@
     {
       "id": "bong_ban",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "ba_lo",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "om",
@@ -1252,7 +1252,7 @@
     {
       "id": "dat",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "xau_nguoi",
@@ -1262,7 +1262,7 @@
     {
       "id": "xe_may",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "vong_tay",
@@ -1277,12 +1277,12 @@
     {
       "id": "tre_2",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "tra",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "thang_tam",
@@ -1292,7 +1292,7 @@
     {
       "id": "thay_doi",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "sach_se",
@@ -1307,12 +1307,12 @@
     {
       "id": "qua_du_du",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "qua_xoai",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "qua_dua",
@@ -1322,7 +1322,7 @@
     {
       "id": "qua_dau",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "qua_bo",
@@ -1332,17 +1332,17 @@
     {
       "id": "nuong",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "mach",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "mua_ban",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "kep_toc",
@@ -1357,7 +1357,7 @@
     {
       "id": "khong_quen",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "kho",
@@ -1387,7 +1387,7 @@
     {
       "id": "giang_sinh",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "giay",
@@ -1397,17 +1397,17 @@
     {
       "id": "dung_lai",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "dung_cu_hoc_tap",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "dung_cam",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "cuc_tay",
@@ -1417,7 +1417,7 @@
     {
       "id": "cai_ao",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "cai_keo",
@@ -1427,7 +1427,7 @@
     {
       "id": "cung_cap",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "con_trai",
@@ -1437,7 +1437,7 @@
     {
       "id": "chup_hinh",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "chet",
@@ -1457,7 +1457,7 @@
     {
       "id": "banh_xeo",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "bia",
@@ -1467,7 +1467,7 @@
     {
       "id": "doc",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "dang",
@@ -1477,22 +1477,22 @@
     {
       "id": "dam",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "dien_kinh",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "vo_3",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "vien_phan",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "tam_rua",
@@ -1507,17 +1507,17 @@
     {
       "id": "truong_cao_dang",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "the_duc_the_thao",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "sang_tao",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "re",
@@ -1532,7 +1532,7 @@
     {
       "id": "qua_dua_2",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "quen",
@@ -1542,7 +1542,7 @@
     {
       "id": "quan_sat",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "nham_lan",
@@ -1552,7 +1552,7 @@
     {
       "id": "ngay_quoc_te_thieu_nhi",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "ngu_ngoc",
@@ -1562,7 +1562,7 @@
     {
       "id": "moi",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "manh",
@@ -1572,12 +1572,12 @@
     {
       "id": "mat_me",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "mau_xanh_da_troi",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "kho_2",
@@ -1587,7 +1587,7 @@
     {
       "id": "hua",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "hoc_sinh",
@@ -1602,12 +1602,12 @@
     {
       "id": "hy_vong",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "hieu_truong",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "gao",
@@ -1617,17 +1617,17 @@
     {
       "id": "gio_2",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "gioi_thieu",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "giay_2",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "gia",
@@ -1637,12 +1637,12 @@
     {
       "id": "day_chuyen",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "cau_long",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "ca_phe",
@@ -1657,7 +1657,7 @@
     {
       "id": "con_meo",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "con_gai",
@@ -1672,32 +1672,32 @@
     {
       "id": "bang",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "boi_loi",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "banh_bao",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "buoi_trua",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "buoi_sang",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "buoi_chieu",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "do_buoc_toc",
@@ -1717,12 +1717,12 @@
     {
       "id": "xe_tai",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "tot_bung",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "thu",
@@ -1737,7 +1737,7 @@
     {
       "id": "rua_mat",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "quan_tay",
@@ -1757,12 +1757,12 @@
     {
       "id": "qua_cam",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "nau",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "nam",
@@ -1772,7 +1772,7 @@
     {
       "id": "nong_dan",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "nong",
@@ -1782,22 +1782,22 @@
     {
       "id": "ngon_mieng",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "mua_3",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "may_bay",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "mau_den",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "mau_trang",
@@ -1807,7 +1807,7 @@
     {
       "id": "khoe",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "hoc",
@@ -1817,7 +1817,7 @@
     {
       "id": "gioi",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "giat_do",
@@ -1837,7 +1837,7 @@
     {
       "id": "con_trau",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "con_tho",
@@ -1847,17 +1847,17 @@
     {
       "id": "con_ga",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "con_bo",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "cham_chi",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "cay",
@@ -1867,12 +1867,12 @@
     {
       "id": "bat_chuoc",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "bao_ve",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "am",
@@ -1882,27 +1882,27 @@
     {
       "id": "dau_bep",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "ao_dam",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "ao_thun",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "y_ta",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "xe_buyt",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "truc_thang",
@@ -1912,17 +1912,17 @@
     {
       "id": "thuyen",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "luat_su",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "khan_quang_co",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "khong_nghe_loi",
@@ -1932,42 +1932,42 @@
     {
       "id": "giam_doc",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "chu_tich",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "cao_nguoi",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "buoi_toi",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "ao_so_mi",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "yeu_thuong",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "viet",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "tui_xach",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "sinh_vien",
@@ -1977,7 +1977,7 @@
     {
       "id": "nhan_vien_van_phong",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "mu",
@@ -1987,27 +1987,27 @@
     {
       "id": "ke_toan",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "dep",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "thu_ky",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "nhan_vien_phuc_vu",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "thap_do_vat",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "map",
@@ -2017,22 +2017,22 @@
     {
       "id": "rau",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "phia_sau",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "ap_dung",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "re_trai",
       "enabled": true,
-      "valAcc": 1.0
+      "valAcc": 1
     },
     {
       "id": "cham_lai",
@@ -2041,8 +2041,8 @@
     },
     {
       "id": "chan",
-      "enabled": true,
-      "valAcc": 1.0
+      "enabled": false,
+      "valAcc": 1
     },
     {
       "id": "chieu",
@@ -2051,23 +2051,23 @@
     },
     {
       "id": "an_mung",
-      "enabled": true,
-      "valAcc": 1.0
+      "enabled": false,
+      "valAcc": 1
     },
     {
       "id": "noi_xau",
-      "enabled": true,
-      "valAcc": 1.0
+      "enabled": false,
+      "valAcc": 1
     },
     {
       "id": "xuc_dong",
-      "enabled": true,
-      "valAcc": 1.0
+      "enabled": false,
+      "valAcc": 1
     },
     {
       "id": "cam_do",
-      "enabled": true,
-      "valAcc": 1.0
+      "enabled": false,
+      "valAcc": 1
     },
     {
       "id": "su_dung",
@@ -2076,8 +2076,8 @@
     },
     {
       "id": "ham_mo",
-      "enabled": true,
-      "valAcc": 1.0
+      "enabled": false,
+      "valAcc": 1
     },
     {
       "id": "ca",
@@ -2086,13 +2086,13 @@
     },
     {
       "id": "con_gau",
-      "enabled": true,
-      "valAcc": 1.0
+      "enabled": false,
+      "valAcc": 1
     },
     {
       "id": "ban_khoan",
-      "enabled": true,
-      "valAcc": 1.0
+      "enabled": false,
+      "valAcc": 1
     },
     {
       "id": "thuc_an",
@@ -2101,13 +2101,13 @@
     },
     {
       "id": "nhin",
-      "enabled": true,
-      "valAcc": 1.0
+      "enabled": false,
+      "valAcc": 1
     },
     {
       "id": "lay_benh",
-      "enabled": true,
-      "valAcc": 1.0
+      "enabled": false,
+      "valAcc": 1
     },
     {
       "id": "xuat_vien",
@@ -2116,38 +2116,38 @@
     },
     {
       "id": "nho",
-      "enabled": true,
-      "valAcc": 1.0
+      "enabled": false,
+      "valAcc": 1
     },
     {
       "id": "moi_vao",
-      "enabled": true,
-      "valAcc": 1.0
+      "enabled": false,
+      "valAcc": 1
     },
     {
       "id": "cuu",
-      "enabled": true,
-      "valAcc": 1.0
+      "enabled": false,
+      "valAcc": 1
     },
     {
       "id": "dau_2",
-      "enabled": true,
-      "valAcc": 1.0
+      "enabled": false,
+      "valAcc": 1
     },
     {
       "id": "trua",
-      "enabled": true,
-      "valAcc": 1.0
+      "enabled": false,
+      "valAcc": 1
     },
     {
       "id": "san_se",
-      "enabled": true,
-      "valAcc": 1.0
+      "enabled": false,
+      "valAcc": 1
     },
     {
       "id": "hy_sinh",
-      "enabled": true,
-      "valAcc": 1.0
+      "enabled": false,
+      "valAcc": 1
     },
     {
       "id": "bieu_tang",
@@ -2156,13 +2156,13 @@
     },
     {
       "id": "dau_3",
-      "enabled": true,
-      "valAcc": 1.0
+      "enabled": false,
+      "valAcc": 1
     },
     {
       "id": "khai_bao",
-      "enabled": true,
-      "valAcc": 1.0
+      "enabled": false,
+      "valAcc": 1
     },
     {
       "id": "ho",
@@ -2171,8 +2171,8 @@
     },
     {
       "id": "biet",
-      "enabled": true,
-      "valAcc": 1.0
+      "enabled": false,
+      "valAcc": 1
     },
     {
       "id": "phat",
@@ -2181,13 +2181,13 @@
     },
     {
       "id": "day_do",
-      "enabled": true,
-      "valAcc": 1.0
+      "enabled": false,
+      "valAcc": 1
     },
     {
       "id": "phong_van",
-      "enabled": true,
-      "valAcc": 1.0
+      "enabled": false,
+      "valAcc": 1
     },
     {
       "id": "non_oi",
@@ -2196,8 +2196,8 @@
     },
     {
       "id": "be_mac",
-      "enabled": true,
-      "valAcc": 1.0
+      "enabled": false,
+      "valAcc": 1
     },
     {
       "id": "cai_quan",
@@ -2206,8 +2206,8 @@
     },
     {
       "id": "an_ui",
-      "enabled": true,
-      "valAcc": 1.0
+      "enabled": false,
+      "valAcc": 1
     },
     {
       "id": "ket_hon",
@@ -2221,28 +2221,28 @@
     },
     {
       "id": "toi_2",
-      "enabled": true,
-      "valAcc": 1.0
+      "enabled": false,
+      "valAcc": 1
     },
     {
       "id": "quan_dui",
       "enabled": false,
-      "valAcc": 0.0
+      "valAcc": 0
     },
     {
       "id": "hom_nay",
-      "enabled": true,
-      "valAcc": 1.0
+      "enabled": false,
+      "valAcc": 1
     },
     {
       "id": "co_the",
-      "enabled": true,
-      "valAcc": 1.0
+      "enabled": false,
+      "valAcc": 1
     },
     {
       "id": "ban_ngay",
-      "enabled": true,
-      "valAcc": 1.0
+      "enabled": false,
+      "valAcc": 1
     },
     {
       "id": "that_lac",
@@ -2251,13 +2251,13 @@
     },
     {
       "id": "ban_than",
-      "enabled": true,
-      "valAcc": 1.0
+      "enabled": false,
+      "valAcc": 1
     },
     {
       "id": "bo_y_te",
-      "enabled": true,
-      "valAcc": 1.0
+      "enabled": false,
+      "valAcc": 1
     }
   ]
 }

@@ -95,8 +95,8 @@ export function LoadingBanner({
       style={[
         styles.banner,
         {
-          backgroundColor: highContrast ? theme.colors.surface : '#EFF6FF',
-          borderColor: highContrast ? theme.colors.primary : '#BFDBFE',
+          backgroundColor: highContrast ? theme.colors.surface : '#EDF6FB',
+          borderColor: highContrast ? theme.colors.primary : '#B8D9EC',
         },
       ]}
     >

@@ -22,12 +22,12 @@ export function QuickRepliesBar({ onSelectReply }: QuickRepliesBarProps): React.
   return (
     <View style={styles.sectionWrapper} testID="quick-replies-bar">
       <AppText
-        variant="caption"
+        variant="label"
         weight="600"
         color={theme.colors.textMuted}
         style={styles.sectionLabel}
       >
-        PHẢN HỒI NHANH
+        Nói nhanh
       </AppText>
 
       <ScrollView

@@ -78,7 +78,7 @@ export function ConversationHistoryModal({
         edges={['top', 'bottom']}
         style={[
           styles.root,
-          { backgroundColor: highContrast ? theme.colors.bg : '#F8FAFC' },
+          { backgroundColor: highContrast ? theme.colors.bg : '#F5F8FA' },
         ]}
       >
         <View
@@ -266,7 +266,7 @@ export function ConversationHistoryModal({
                         backgroundColor: isMe
                           ? highContrast
                             ? theme.colors.bg
-                            : '#EFF6FF'
+                            : '#EDF6FB'
                           : highContrast
                             ? theme.colors.bg
                             : '#FEF3C7',
@@ -370,7 +370,7 @@ export function ConversationHistoryModal({
           visible={!!enlargeItem}
           text={enlargeItem?.text ?? ''}
           badgeLabel={enlargeItem?.speaker === 'other' ? 'Người đối diện' : 'Tôi'}
-          badgeBgColor={enlargeItem?.speaker === 'other' ? '#FEF3C7' : '#EEF2FF'}
+          badgeBgColor={enlargeItem?.speaker === 'other' ? '#FEF3C7' : '#EDF6FB'}
           badgeTextColor={enlargeItem?.speaker === 'other' ? '#B45309' : theme.colors.primary}
           onClose={() => setEnlargeItem(null)}
         />

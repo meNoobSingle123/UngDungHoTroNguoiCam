@@ -20,6 +20,8 @@ export interface NativeMediaPipeLiteRtDriver {
     onError: (message: string) => void;
   }): Promise<void>;
   stop(): Promise<void>;
+  /** Clears rolling native inference window after a word locks so the next chained sign starts cleanly. */
+  resetInferenceWindow?: () => void;
 }
 
 export interface MediaPipeLiteRtEngineConfig {
@@ -40,6 +42,7 @@ export class MediaPipeLiteRtEngine implements RecognizerEngine {
   private readonly decoder: WordLockDecoder;
   private state: RecognizerState = 'idle';
   private handMissingSinceMs: number | null = null;
+  private lifecycleEpoch = 0;
 
   constructor(config: MediaPipeLiteRtEngineConfig) {
     const check = validateBundleMetadata(config.labels, config.meta);
@@ -61,6 +64,7 @@ export class MediaPipeLiteRtEngine implements RecognizerEngine {
   }
 
   public async start(opts: { facing: 'front' | 'back' }): Promise<void> {
+    const myEpoch = ++this.lifecycleEpoch;
     this.decoder.reset();
     this.handMissingSinceMs = null;
     this.emitState('starting');
@@ -69,6 +73,9 @@ export class MediaPipeLiteRtEngine implements RecognizerEngine {
         facing: opts.facing,
         meta: this.meta,
         onFrameLogits: (logits, tMs, fps, handPresent) => {
+          if (this.lifecycleEpoch !== myEpoch) {
+            return;
+          }
           this.dispatch({ type: 'hand', present: handPresent, fps });
           if (!handPresent) {
             const resetAfterMs = this.decoder.hasActiveHold() ? 650 : 280;
@@ -82,25 +89,37 @@ export class MediaPipeLiteRtEngine implements RecognizerEngine {
           this.handMissingSinceMs = null;
           const events = this.decoder.stepLogits(logits, tMs);
           for (const evt of events) {
+            if (evt.type === 'locked') {
+              this.driver.resetInferenceWindow?.();
+            }
             this.dispatch(evt);
           }
         },
         onError: (message) => {
+          if (this.lifecycleEpoch !== myEpoch) {
+            return;
+          }
           this.emitState('error', message);
         },
       });
-      if (this.state !== 'error') {
+      if (this.lifecycleEpoch === myEpoch && this.state !== 'error') {
         this.emitState('running');
       }
     } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
-      this.emitState('error', msg);
+      if (this.lifecycleEpoch === myEpoch) {
+        const msg = error instanceof Error ? error.message : String(error);
+        this.emitState('error', msg);
+      }
       throw error;
     }
   }
 
   public async stop(): Promise<void> {
+    const myEpoch = ++this.lifecycleEpoch;
     await this.driver.stop();
+    if (this.lifecycleEpoch !== myEpoch) {
+      return;
+    }
     this.handMissingSinceMs = null;
     this.decoder.reset();
     this.dispatch({ type: 'hand', present: false, fps: 0 });

@@ -246,7 +246,7 @@ export default function WordDetailScreen(): React.ReactElement {
   };
 
   return (
-    <SafeAreaView edges={['top', 'bottom']} style={[styles.root, { backgroundColor: highContrast ? theme.colors.bg : '#F8FAFC' }]}>
+    <SafeAreaView edges={['top', 'bottom']} style={[styles.root, { backgroundColor: highContrast ? theme.colors.bg : '#F5F8FA' }]}>
       {/* Top Header thanh thoát, không che khuất Status Bar */}
       <View
         style={[
@@ -276,7 +276,7 @@ export default function WordDetailScreen(): React.ReactElement {
           </AppText>
         </Pressable>
 
-        <AppText variant="title" weight="700" color={theme.colors.text} style={styles.topBarTitle}>
+        <AppText variant="title" weight="700" color={theme.colors.text} numberOfLines={1} style={styles.topBarTitle}>
           {VI_STRINGS.dictionary.detailTitle}
         </AppText>
 
@@ -310,8 +310,8 @@ export default function WordDetailScreen(): React.ReactElement {
               style={({ pressed }) => [
                 styles.speakerBtn,
                 {
-                  backgroundColor: highContrast ? theme.colors.bg : '#EFF6FF',
-                  borderColor: highContrast ? theme.colors.border : '#BFDBFE',
+                  backgroundColor: highContrast ? theme.colors.bg : '#EDF6FB',
+                  borderColor: highContrast ? theme.colors.border : '#B8D9EC',
                   opacity: pressed ? 0.7 : 1,
                 },
               ]}
@@ -325,7 +325,7 @@ export default function WordDetailScreen(): React.ReactElement {
               <View
                 style={[
                   styles.tagPill,
-                  { backgroundColor: highContrast ? theme.colors.bg : '#EFF6FF' },
+                  { backgroundColor: highContrast ? theme.colors.bg : '#EDF6FB' },
                 ]}
               >
                 <AppText variant="caption" weight="600" color={theme.colors.primary}>
@@ -343,7 +343,7 @@ export default function WordDetailScreen(): React.ReactElement {
               style={({ pressed }) => [
                 styles.bookmarkBtn,
                 {
-                  backgroundColor: highContrast ? theme.colors.bg : '#F8FAFC',
+                  backgroundColor: highContrast ? theme.colors.bg : '#F5F8FA',
                   borderColor: highContrast ? theme.colors.border : '#E2E8F0',
                   opacity: pressed ? 0.7 : 1,
                 },
@@ -386,7 +386,7 @@ export default function WordDetailScreen(): React.ReactElement {
               <View
                 style={[
                   styles.headerIconCircle,
-                  { backgroundColor: highContrast ? theme.colors.bg : '#EFF6FF' },
+                  { backgroundColor: highContrast ? theme.colors.bg : '#EDF6FB' },
                 ]}
               >
                 <Ionicons name="eye-outline" size={16} color={theme.colors.primary} />
@@ -484,7 +484,7 @@ export default function WordDetailScreen(): React.ReactElement {
                 style={[
                   styles.gestureGraphicBox,
                   {
-                    backgroundColor: highContrast ? theme.colors.bg : '#F8FAFC',
+                    backgroundColor: highContrast ? theme.colors.bg : '#F5F8FA',
                     borderColor: highContrast ? theme.colors.border : '#E2E8F0',
                   },
                 ]}
@@ -532,7 +532,7 @@ export default function WordDetailScreen(): React.ReactElement {
                 style={[
                   styles.speedBtn,
                   {
-                    backgroundColor: highContrast ? theme.colors.bg : '#F8FAFC',
+                    backgroundColor: highContrast ? theme.colors.bg : '#F5F8FA',
                     borderColor: highContrast ? theme.colors.border : '#E2E8F0',
                   },
                   !isSlowMotion && {
@@ -557,7 +557,7 @@ export default function WordDetailScreen(): React.ReactElement {
                 style={[
                   styles.speedBtn,
                   {
-                    backgroundColor: highContrast ? theme.colors.bg : '#F8FAFC',
+                    backgroundColor: highContrast ? theme.colors.bg : '#F5F8FA',
                     borderColor: highContrast ? theme.colors.border : '#E2E8F0',
                   },
                   isSlowMotion && {
@@ -674,7 +674,7 @@ export default function WordDetailScreen(): React.ReactElement {
                   <View
                     style={[
                       styles.compNumberBadge,
-                      { backgroundColor: highContrast ? theme.colors.bg : '#EFF6FF' },
+                      { backgroundColor: highContrast ? theme.colors.bg : '#EDF6FB' },
                     ]}
                   >
                     <AppText variant="caption" weight="700" color={theme.colors.primary}>
@@ -804,7 +804,7 @@ export default function WordDetailScreen(): React.ReactElement {
               <View
                 style={[
                   styles.headerIconCircle,
-                  { backgroundColor: highContrast ? theme.colors.bg : '#EFF6FF' },
+                  { backgroundColor: highContrast ? theme.colors.bg : '#EDF6FB' },
                 ]}
               >
                 <Ionicons name="chatbubble-ellipses-outline" size={16} color={theme.colors.primary} />
@@ -819,7 +819,7 @@ export default function WordDetailScreen(): React.ReactElement {
             style={[
               styles.exampleContentBox,
               {
-                backgroundColor: highContrast ? theme.colors.bg : '#F8FAFC',
+                backgroundColor: highContrast ? theme.colors.bg : '#F5F8FA',
                 borderColor: highContrast ? theme.colors.border : '#E2E8F0',
               },
             ]}
@@ -840,8 +840,8 @@ export default function WordDetailScreen(): React.ReactElement {
               style={({ pressed }) => [
                 styles.listenExampleBtn,
                 {
-                  backgroundColor: highContrast ? theme.colors.surface : '#EFF6FF',
-                  borderColor: highContrast ? theme.colors.border : '#BFDBFE',
+                  backgroundColor: highContrast ? theme.colors.surface : '#EDF6FB',
+                  borderColor: highContrast ? theme.colors.border : '#B8D9EC',
                   opacity: pressed ? 0.7 : 1,
                 },
               ]}
@@ -922,8 +922,8 @@ export default function WordDetailScreen(): React.ReactElement {
             style={[
               styles.upcomingCameraBox,
               {
-                backgroundColor: highContrast ? theme.colors.surface : '#EFF6FF',
-                borderColor: highContrast ? theme.colors.border : '#BFDBFE',
+                backgroundColor: highContrast ? theme.colors.surface : '#EDF6FB',
+                borderColor: highContrast ? theme.colors.border : '#B8D9EC',
               },
             ]}
           >
@@ -1066,7 +1066,7 @@ const styles = StyleSheet.create({
     letterSpacing: -0.2,
   },
   topBarSpacer: {
-    width: 92,
+    width: 60,
   },
   scrollContent: {
     padding: 16,
@@ -1212,12 +1212,12 @@ const styles = StyleSheet.create({
   speedBtn: {
     minHeight: 48,
     justifyContent: 'center',
-    paddingHorizontal: 14,
+    paddingHorizontal: 12,
     paddingVertical: 10,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
-    backgroundColor: '#F8FAFC',
+    borderColor: '#D5E1EA',
+    backgroundColor: '#F5F8FA',
   },
   replayBtn: {
     flexDirection: 'row',

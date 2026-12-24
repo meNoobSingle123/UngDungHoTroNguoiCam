@@ -146,7 +146,7 @@ export function OnboardingModal({
                         : isPassed
                           ? highContrast
                             ? theme.colors.primary
-                            : '#93C5FD'
+                            : '#7DD3FC'
                           : highContrast
                             ? theme.colors.surface
                             : '#E2E8F0',
@@ -189,8 +189,8 @@ export function OnboardingModal({
                 style={[
                   styles.visualStage,
                   {
-                    backgroundColor: highContrast ? theme.colors.surface : '#EFF6FF',
-                    borderColor: highContrast ? theme.colors.border : '#DBEAFE',
+                    backgroundColor: highContrast ? theme.colors.surface : '#EDF6FB',
+                    borderColor: highContrast ? theme.colors.border : '#DCEEF8',
                   },
                 ]}
               >
@@ -200,7 +200,7 @@ export function OnboardingModal({
                       styles.miniBadge,
                       {
                         backgroundColor: highContrast ? theme.colors.bg : '#FFFFFF',
-                        borderColor: highContrast ? theme.colors.primary : '#BFDBFE',
+                        borderColor: highContrast ? theme.colors.primary : '#B8D9EC',
                       },
                     ]}
                   >
@@ -449,7 +449,7 @@ export function OnboardingModal({
                 style={[
                   styles.liveBubbleStage,
                   {
-                    backgroundColor: highContrast ? theme.colors.surface : '#F8FAFC',
+                    backgroundColor: highContrast ? theme.colors.surface : '#F5F8FA',
                     borderColor: theme.colors.border,
                   },
                 ]}
@@ -458,8 +458,8 @@ export function OnboardingModal({
                   style={[
                     styles.livePreviewBubble,
                     {
-                      backgroundColor: highContrast ? theme.colors.bg : '#EFF6FF',
-                      borderColor: highContrast ? theme.colors.primary : '#BFDBFE',
+                      backgroundColor: highContrast ? theme.colors.bg : '#EDF6FB',
+                      borderColor: highContrast ? theme.colors.primary : '#B8D9EC',
                     },
                   ]}
                 >
@@ -605,7 +605,7 @@ export function OnboardingModal({
                 {
                   minHeight: theme.dimensions.primaryActionMinHeight,
                   borderColor: theme.colors.border,
-                  backgroundColor: highContrast ? theme.colors.surface : '#F8FAFC',
+                  backgroundColor: highContrast ? theme.colors.surface : '#F5F8FA',
                   opacity: pressed ? 0.85 : 1,
                 },
               ]}

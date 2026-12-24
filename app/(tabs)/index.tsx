@@ -6,6 +6,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { hapticLight } from '../../src/core/haptics/hapticFeedback.ts';
 import { VI_STRINGS } from '../../src/core/i18n/vi.ts';
 import { useSystemStore } from '../../src/core/store/systemStatus.ts';
+import { LargeTextModal } from '../../src/core/theme/LargeTextModal.tsx';
 import { AppText, useAppTheme } from '../../src/core/theme/ThemeProvider.tsx';
 import { TopBar } from '../../src/core/theme/TopBar.tsx';
 import { speakVietnamese } from '../../src/core/tts/speechService.ts';
@@ -15,7 +16,9 @@ import {
   TypeSpeechSheet,
 } from '../../src/features/communicate/CommunicateSheets.tsx';
 import { ConversationHistoryCard } from '../../src/features/communicate/ConversationHistoryCard.tsx';
+import { NumberMoneySheet } from '../../src/features/communicate/NumberMoneySheet.tsx';
 import { QuickRepliesBar } from '../../src/features/communicate/QuickRepliesBar.tsx';
+import { SketchpadSheet } from '../../src/features/communicate/SketchpadSheet.tsx';
 
 export default function CommunicateTab(): React.ReactElement {
   useKeepAwake();
@@ -29,6 +32,9 @@ export default function CommunicateTab(): React.ReactElement {
   const [cameraOpen, setCameraOpen] = useState(false);
   const [typeSheetOpen, setTypeSheetOpen] = useState(false);
   const [otherSheetOpen, setOtherSheetOpen] = useState(false);
+  const [introModalOpen, setIntroModalOpen] = useState(false);
+  const [numberSheetOpen, setNumberSheetOpen] = useState(false);
+  const [sketchSheetOpen, setSketchSheetOpen] = useState(false);
 
   const speakAndRecord = useCallback(
     (text: string) => {
@@ -56,7 +62,7 @@ export default function CommunicateTab(): React.ReactElement {
   return (
     <SafeAreaView
       edges={['top']}
-      style={[styles.root, { backgroundColor: highContrast ? theme.colors.bg : '#F8FAFC' }]}
+      style={[styles.root, { backgroundColor: highContrast ? theme.colors.bg : '#F5F8FA' }]}
     >
       <TopBar title={VI_STRINGS.tabs.communicate} />
 
@@ -70,12 +76,12 @@ export default function CommunicateTab(): React.ReactElement {
         {/* Chọn cách giao tiếp */}
         <View style={styles.sectionWrapper}>
           <AppText
-            variant="caption"
+            variant="label"
             weight="600"
             color={theme.colors.textMuted}
             style={styles.sectionLabel}
           >
-            CHỌN CÁCH GIAO TIẾP
+            Chọn cách nói
           </AppText>
 
           {/* Lựa chọn 1: Quay cử chỉ tay */}
@@ -141,7 +147,7 @@ export default function CommunicateTab(): React.ReactElement {
               <View
                 style={[
                   styles.tileIconCircle,
-                  { backgroundColor: highContrast ? theme.colors.bg : '#EEF2FF' },
+                  { backgroundColor: highContrast ? theme.colors.bg : '#EDF6FB' },
                 ]}
               >
                 <Ionicons name="keypad" size={20} color={theme.colors.primary} />
@@ -200,6 +206,100 @@ export default function CommunicateTab(): React.ReactElement {
           </View>
         </View>
 
+        {/* Hàng 3 tiện ích nhanh gọn (không kéo dài màn hình): Giới thiệu · Số & Tiền · Vẽ tay */}
+        <View style={styles.quickToolsRow} testID="communicate-quick-tools-row">
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={VI_STRINGS.communicate.introButton}
+            testID="communicate-intro-btn"
+            onPress={() => {
+              hapticLight();
+              speakAndRecord(VI_STRINGS.communicate.introSpeechText);
+              setIntroModalOpen(true);
+            }}
+            style={({ pressed }) => [
+              styles.quickToolChip,
+              {
+                minHeight: theme.dimensions.minTouchTarget,
+                backgroundColor: highContrast ? theme.colors.surface : '#EDF6FB',
+                borderColor: highContrast ? theme.colors.primary : '#BAE6FD',
+                opacity: pressed ? 0.85 : 1,
+              },
+            ]}
+          >
+            <Ionicons name="hand-left-outline" size={18} color={theme.colors.primary} />
+            <AppText
+              variant="caption"
+              weight="700"
+              color={highContrast ? theme.colors.text : theme.colors.primary}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+            >
+              {VI_STRINGS.communicate.introShortLabel}
+            </AppText>
+          </Pressable>
+
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={VI_STRINGS.numberPad.title}
+            testID="open-number-sheet-btn"
+            onPress={() => {
+              hapticLight();
+              setNumberSheetOpen(true);
+            }}
+            style={({ pressed }) => [
+              styles.quickToolChip,
+              {
+                minHeight: theme.dimensions.minTouchTarget,
+                backgroundColor: highContrast ? theme.colors.surface : '#FFFFFF',
+                borderColor: highContrast ? theme.colors.border : 'rgba(226, 232, 240, 0.9)',
+                opacity: pressed ? 0.85 : 1,
+              },
+            ]}
+          >
+            <Ionicons name="calculator-outline" size={18} color={theme.colors.primary} />
+            <AppText
+              variant="caption"
+              weight="700"
+              color={theme.colors.text}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+            >
+              {VI_STRINGS.communicate.numberShortLabel}
+            </AppText>
+          </Pressable>
+
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={VI_STRINGS.sketchpad.title}
+            testID="open-sketch-sheet-btn"
+            onPress={() => {
+              hapticLight();
+              setSketchSheetOpen(true);
+            }}
+            style={({ pressed }) => [
+              styles.quickToolChip,
+              {
+                minHeight: theme.dimensions.minTouchTarget,
+                backgroundColor: highContrast ? theme.colors.surface : '#FFFFFF',
+                borderColor: highContrast ? theme.colors.border : 'rgba(226, 232, 240, 0.9)',
+                opacity: pressed ? 0.85 : 1,
+              },
+            ]}
+          >
+            <Ionicons name="brush-outline" size={18} color={theme.colors.primary} />
+            <AppText
+              variant="caption"
+              weight="700"
+              color={theme.colors.text}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+            >
+              {VI_STRINGS.communicate.sketchShortLabel}
+            </AppText>
+          </Pressable>
+        </View>
+
         {/* Dải Phản hồi nhanh gọn bên dưới nút giao tiếp chính */}
         <QuickRepliesBar onSelectReply={speakAndRecord} />
       </ScrollView>
@@ -221,6 +321,32 @@ export default function CommunicateTab(): React.ReactElement {
         visible={otherSheetOpen}
         onClose={() => setOtherSheetOpen(false)}
         onSubmit={handleOtherSubmit}
+      />
+
+      {/* Màn hình chữ lớn 180° cho câu giới thiệu nhanh */}
+      <LargeTextModal
+        visible={introModalOpen}
+        text={VI_STRINGS.communicate.introSpeechText}
+        onClose={() => setIntroModalOpen(false)}
+      />
+
+      {/* Bàn phím Số & Giá tiền 180° */}
+      <NumberMoneySheet
+        visible={numberSheetOpen}
+        onClose={() => setNumberSheetOpen(false)}
+        onSubmitSpeech={(spoken, display) => {
+          addHistoryEntry('me', display);
+          speakVietnamese(spoken, {
+            rate: speechRate,
+            onError: () => setStatusLight('attention'),
+          });
+        }}
+      />
+
+      {/* Bảng vẽ tay nhanh 180° (Android Native Canvas) */}
+      <SketchpadSheet
+        visible={sketchSheetOpen}
+        onClose={() => setSketchSheetOpen(false)}
       />
     </SafeAreaView>
   );
@@ -307,5 +433,25 @@ const styles = StyleSheet.create({
   },
   centerText: {
     textAlign: 'center',
+  },
+  quickToolsRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  quickToolChip: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 10,
+    borderRadius: 16,
+    borderWidth: 1,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.03,
+    shadowRadius: 6,
+    elevation: 1,
   },
 });

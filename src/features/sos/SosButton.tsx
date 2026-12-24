@@ -56,7 +56,15 @@ export function SosButton({ compact = false }: SosButtonProps = {}): React.React
           },
         ]}
       >
-        <AppText variant={compact ? 'caption' : 'label'} weight="700" color={theme.sosColors.text}>
+        <AppText
+          variant={compact ? 'caption' : 'label'}
+          weight="700"
+          color={theme.sosColors.text}
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.5}
+          style={{ fontSize: compact ? 14 : 16, lineHeight: compact ? 18 : 20 }}
+        >
           {state === 'arming' ? `${pct}%` : VI_STRINGS.sos.buttonLabel}
         </AppText>
       </Pressable>
